@@ -1,5 +1,9 @@
 import type { z } from 'zod';
 import type {
+  AiDraftCardKind,
+  AiFeedbackRating,
+  AiReadToolName,
+  AiReviewChannel,
   ApiKeyScope,
   DevicePlatform,
   NotificationType,
@@ -13,6 +17,8 @@ import type {
   TaskStatus,
 } from './constants';
 import type {
+  aiChatRequestSchema,
+  aiFeedbackSchema,
   createApiKeySchema,
   createProjectSchema,
   createRecurringRuleSchema,
@@ -57,6 +63,8 @@ export type UpdateRecurringRuleInput = z.infer<typeof updateRecurringRuleSchema>
 export type CreateTaskReminderInput = z.infer<typeof createTaskReminderSchema>;
 export type MarkNotificationsInput = z.infer<typeof markNotificationsSchema>;
 export type RegisterDeviceTokenInput = z.infer<typeof registerDeviceTokenSchema>;
+export type AiChatRequestInput = z.infer<typeof aiChatRequestSchema>;
+export type AiFeedbackInput = z.infer<typeof aiFeedbackSchema>;
 
 export interface TagDto {
   id: string;
@@ -233,4 +241,109 @@ export interface ApiErrorResponse {
     message: string;
     details?: unknown;
   };
+}
+
+export type AiChatMessageRole = 'system' | 'user' | 'assistant' | 'tool';
+
+export interface AiToolCall {
+  id?: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: Record<string, unknown>;
+  };
+}
+
+export interface AiHealthDto {
+  status: 'online' | 'offline' | 'unconfigured' | 'standby';
+  provider: 'openai-compatible' | 'custom-fastapi';
+  model: string | null;
+  adapter: string | null;
+  availableAdapters: string[];
+  device: string | null;
+  dtype: string | null;
+  latencyMs: number | null;
+}
+
+export interface AiReadCitationDto {
+  tool: AiReadToolName;
+  summary: string;
+  count?: number;
+  taskIds?: string[];
+}
+
+export interface AiTaskBriefDraftCard {
+  kind: Extract<AiDraftCardKind, 'task_brief'>;
+  toolName: 'proposeTaskFromBrief';
+  rawToolCall: AiToolCall;
+  proposal: {
+    title: string;
+    projectId: string | null;
+    projectName: string | null;
+    description: string | null;
+    tags: string[];
+    tagIds: string[];
+    priority: TaskPriority;
+    dueAt: string | null;
+    reminderAt: string | null;
+    requesterName: string | null;
+    recurringCadence: RecurringCadence | null;
+  };
+}
+
+export interface AiRevisionItemsDraftCard {
+  kind: Extract<AiDraftCardKind, 'revision_items'>;
+  toolName: 'proposeRevisionItems';
+  rawToolCall: AiToolCall;
+  proposal: {
+    taskId: string | null;
+    taskTitle: string | null;
+    activeRoundId: string | null;
+    activeVersionNumber: number | null;
+    targetStatus: 'revision_needed' | 'in_progress';
+    roundNote: string | null;
+    items: Array<{
+      content: string;
+      sourceNote: string | null;
+    }>;
+  };
+}
+
+export interface AiReviewMessageDraftCard {
+  kind: Extract<AiDraftCardKind, 'review_message'>;
+  toolName: 'draftReviewMessage';
+  rawToolCall: AiToolCall;
+  proposal: {
+    taskId: string | null;
+    taskTitle: string | null;
+    channel: AiReviewChannel;
+    versionNumber: number | null;
+    previewUrl: string | null;
+    includeShareLink: boolean;
+    hasActiveShareLink: boolean;
+    subject: string | null;
+    messageBody: string;
+  };
+}
+
+export type AiDraftCardDto =
+  | AiTaskBriefDraftCard
+  | AiRevisionItemsDraftCard
+  | AiReviewMessageDraftCard;
+
+export interface AiChatDonePayload {
+  conversationId: string;
+  messageId: string;
+  content: string;
+  draftCards: AiDraftCardDto[];
+  citations: AiReadCitationDto[];
+  toolsUsed: string[];
+}
+
+export interface AiFeedbackResultDto {
+  id: string;
+  messageId: string;
+  rating: AiFeedbackRating | null;
+  hasCorrection: boolean;
+  createdAt: string;
 }

@@ -94,3 +94,35 @@ export const DEFAULT_TAG_PRESETS = [
   { name: 'Bug', color: '#DC2626' },
   { name: 'Ad-hoc', color: '#D97706' },
 ] as const;
+
+export const AI_FEEDBACK_RATINGS = ['up', 'down'] as const;
+export type AiFeedbackRating = (typeof AI_FEEDBACK_RATINGS)[number];
+
+export const AI_DRAFT_CARD_KINDS = ['task_brief', 'revision_items', 'review_message'] as const;
+export type AiDraftCardKind = (typeof AI_DRAFT_CARD_KINDS)[number];
+
+export const AI_READ_TOOLS = [
+  'listTasks',
+  'getTaskRevisionHistory',
+  'getWorkloadSummary',
+] as const;
+export type AiReadToolName = (typeof AI_READ_TOOLS)[number];
+
+export const AI_DRAFT_TOOLS = [
+  'proposeTaskFromBrief',
+  'proposeRevisionItems',
+  'draftReviewMessage',
+] as const;
+export type AiDraftToolName = (typeof AI_DRAFT_TOOLS)[number];
+
+export const AI_ALL_TOOLS = [...AI_READ_TOOLS, ...AI_DRAFT_TOOLS] as const;
+export type AiToolName = (typeof AI_ALL_TOOLS)[number];
+
+export const AI_DUE_RANGES = ['today', 'overdue', 'this_week', 'all'] as const;
+export type AiDueRange = (typeof AI_DUE_RANGES)[number];
+
+export const AI_WORKLOAD_RANGES = ['today', 'this_week', 'this_month'] as const;
+export type AiWorkloadRange = (typeof AI_WORKLOAD_RANGES)[number];
+
+export const AI_REVIEW_CHANNELS = ['whatsapp', 'email'] as const;
+export type AiReviewChannel = (typeof AI_REVIEW_CHANNELS)[number];

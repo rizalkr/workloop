@@ -140,14 +140,13 @@ export async function resolveApiAuth(
   return { ownerId: user.id, authType: 'session', scopes: ['all'] };
 }
 
-export async function requireInteractiveUser(request: NextRequest): Promise<AuthContext> {
+export async function requireInteractiveUser(
+  request: NextRequest,
+  forbiddenMessage = 'Personal API keys cannot manage other API keys; use an interactive session',
+): Promise<AuthContext> {
   const ctx = await resolveApiAuth(request);
   if (ctx.authType === 'api_key') {
-    throw new AuthHttpError(
-      'FORBIDDEN',
-      'Personal API keys cannot manage other API keys; use an interactive session',
-      403,
-    );
+    throw new AuthHttpError('FORBIDDEN', forbiddenMessage, 403);
   }
   return ctx;
 }

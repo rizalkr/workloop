@@ -12,6 +12,7 @@ export async function GET() {
       database: isDatabaseConfigured(),
       supabaseAuth: isSupabaseServerConfigured(),
       cloudflareR2: isR2Configured(),
+      aiGateway: Boolean(process.env.LLM_SERVICE_URL?.trim()),
     },
   });
 }

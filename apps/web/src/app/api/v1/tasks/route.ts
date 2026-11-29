@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
           priority: input.priority,
           dueAt: input.dueAt ? new Date(input.dueAt) : null,
           completedAt: input.status === 'done' ? now : null,
-          source: auth.authType === 'api_key' ? 'api_key' : 'manual',
+          source: auth.authType === 'api_key' ? 'api_key' : (input.source ?? 'manual'),
           requesterName: input.requesterName ?? null,
         })
         .returning({ id: tasks.id });

@@ -51,10 +51,15 @@ interface WorkspaceContextValue {
   deviceTokens: DeviceTokenDto[];
   selectedTaskId: string | null;
   isNewTaskOpen: boolean;
+  isAiDrawerOpen: boolean;
+  aiDraftPrompt: string | null;
   openTask: (taskId: string) => void;
   closeTask: () => void;
   openNewTask: () => void;
   closeNewTask: () => void;
+  openAiDrawer: (initialPrompt?: string) => void;
+  closeAiDrawer: () => void;
+  consumeAiDraftPrompt: () => void;
   loadTaskDetail: (taskId: string) => Promise<TaskDetailDto | null>;
   createTask: (input: CreateTaskInput) => Promise<TaskDto | null>;
   updateTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
@@ -63,7 +68,12 @@ interface WorkspaceContextValue {
   createProject: (name: string, category: ProjectDto['category'], color: string) => Promise<ProjectDto | null>;
   submitRevisionRound: (
     taskId: string,
-    payload: { previewUrl?: string | null; summaryChangelog?: string | null },
+    payload: {
+      previewUrl?: string | null;
+      summaryChangelog?: string | null;
+      items?: Array<{ content: string; sourceNote?: string | null }>;
+      createdBy?: 'owner' | 'ai_draft';
+    },
   ) => Promise<TaskDetailDto | null>;
   decideRevisionRound: (
     taskId: string,
@@ -141,11 +151,21 @@ export function WorkspaceProvider({
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
+  const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
+  const [aiDraftPrompt, setAiDraftPrompt] = useState<string | null>(null);
 
   const openTask = useCallback((taskId: string) => setSelectedTaskId(taskId), []);
   const closeTask = useCallback(() => setSelectedTaskId(null), []);
   const openNewTask = useCallback(() => setIsNewTaskOpen(true), []);
   const closeNewTask = useCallback(() => setIsNewTaskOpen(false), []);
+  const openAiDrawer = useCallback((initialPrompt?: string) => {
+    if (initialPrompt && initialPrompt.trim()) {
+      setAiDraftPrompt(initialPrompt);
+    }
+    setIsAiDrawerOpen(true);
+  }, []);
+  const closeAiDrawer = useCallback(() => setIsAiDrawerOpen(false), []);
+  const consumeAiDraftPrompt = useCallback(() => setAiDraftPrompt(null), []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -192,7 +212,7 @@ export function WorkspaceProvider({
           dueAt: input.dueAt ?? null,
           completedAt: input.status === 'done' ? nowIso : null,
           archivedAt: null,
-          source: 'manual',
+          source: input.source ?? 'manual',
           requesterName: input.requesterName ?? null,
           currentRoundNumber: 0,
           createdAt: nowIso,
@@ -329,15 +349,35 @@ export function WorkspaceProvider({
   const submitRevisionRound = useCallback(
     async (
       taskId: string,
-      payload: { previewUrl?: string | null; summaryChangelog?: string | null },
+      payload: {
+        previewUrl?: string | null;
+        summaryChangelog?: string | null;
+        items?: Array<{ content: string; sourceNote?: string | null }>;
+        createdBy?: 'owner' | 'ai_draft';
+      },
     ): Promise<TaskDetailDto | null> => {
       if (initial.mode === 'preview') {
         const existing = detailsCache[taskId];
         if (!existing) return null;
         const nextVersion = existing.currentRoundNumber + 1;
         const nowIso = new Date().toISOString();
-        const newRound = {
+        const roundId = crypto.randomUUID();
+        const mappedItems = (payload.items ?? []).map((item, idx) => ({
           id: crypto.randomUUID(),
+          revisionRoundId: roundId,
+          taskId,
+          content: item.content,
+          sourceNote: item.sourceNote ?? null,
+          isResolved: false,
+          resolvedAt: null,
+          position: idx,
+          createdBy: payload.createdBy ?? ('owner' as const),
+          createdAt: nowIso,
+        }));
+        const nextStatus: TaskStatus =
+          mappedItems.length > 0 ? 'revision_needed' : 'ready_for_review';
+        const newRound = {
+          id: roundId,
           taskId,
           versionNumber: nextVersion,
           previewUrl: payload.previewUrl ?? null,
@@ -346,21 +386,28 @@ export function WorkspaceProvider({
           decidedBy: null,
           decidedAt: null,
           createdAt: nowIso,
-          items: [],
+          items: mappedItems,
           attachments: [],
         };
         const updatedDetail: TaskDetailDto = {
           ...existing,
-          status: 'ready_for_review',
+          status: nextStatus,
           currentRoundNumber: nextVersion,
           updatedAt: nowIso,
+          openRevisionItemsCount: (existing.openRevisionItemsCount ?? 0) + mappedItems.length,
           revisionRounds: [newRound, ...existing.revisionRounds],
         };
         setDetailsCache((prev) => ({ ...prev, [taskId]: updatedDetail }));
         setTasks((prev) =>
           prev.map((t) =>
             t.id === taskId
-              ? { ...t, status: 'ready_for_review', currentRoundNumber: nextVersion, updatedAt: nowIso }
+              ? {
+                  ...t,
+                  status: nextStatus,
+                  currentRoundNumber: nextVersion,
+                  updatedAt: nowIso,
+                  openRevisionItemsCount: updatedDetail.openRevisionItemsCount,
+                }
               : t,
           ),
         );
@@ -1052,10 +1099,15 @@ export function WorkspaceProvider({
       deviceTokens,
       selectedTaskId,
       isNewTaskOpen,
+      isAiDrawerOpen,
+      aiDraftPrompt,
       openTask,
       closeTask,
       openNewTask,
       closeNewTask,
+      openAiDrawer,
+      closeAiDrawer,
+      consumeAiDraftPrompt,
       loadTaskDetail,
       createTask,
       updateTaskStatus,
@@ -1087,10 +1139,13 @@ export function WorkspaceProvider({
     }),
     [
       addRevisionItem,
+      aiDraftPrompt,
       apiKeys,
       archivedTasks,
+      closeAiDrawer,
       closeNewTask,
       closeTask,
+      consumeAiDraftPrompt,
       createPersonalApiKey,
       createProject,
       createRecurringRule,
@@ -1111,10 +1166,12 @@ export function WorkspaceProvider({
       initial.mode,
       initial.r2Enabled,
       initial.userEmail,
+      isAiDrawerOpen,
       isNewTaskOpen,
       loadTaskDetail,
       markNotificationsRead,
       notifications,
+      openAiDrawer,
       openNewTask,
       openTask,
       projects,

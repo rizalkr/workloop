@@ -3,11 +3,12 @@
 import {
   API_KEY_SCOPES,
   PROJECT_CATEGORIES,
+  type AiHealthDto,
   type ApiKeyScope,
   type ProjectCategory,
 } from '@workloop/shared';
-import { BellRing, Check, Copy, KeyRound, Link2, Plus, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { BellRing, Check, Copy, KeyRound, Link2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTheme, type ThemeMode } from '@/components/theme-provider';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
@@ -65,6 +66,22 @@ export default function SettingsPage() {
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiHealth, setAiHealth] = useState<AiHealthDto | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/v1/ai/health', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled && json?.ok) {
+          setAiHealth(json.data as AiHealthDto);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function toggleScope(scope: ApiKeyScope) {
     setKeyScopes((prev) =>
@@ -250,6 +267,48 @@ export default function SettingsPage() {
             </span>
           </div>
         </div>
+      </section>
+
+      {/* Workloop AI Gateway */}
+      <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="size-4 text-indigo-500" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--wl-text)]">
+                Workloop AI Gateway (Multi-LoRA)
+              </h2>
+              <p className="text-xs text-[var(--wl-muted)]">
+                Connects <code className="mono-num">/api/v1/ai/chat</code> to{' '}
+                <code className="mono-num">todo-ai-service</code> (<code className="mono-num">workloop</code> adapter on Qwen2.5-7B-Instruct).
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={cn(
+              'mono-num rounded px-2.5 py-1 text-xs font-medium',
+              aiHealth?.status === 'online'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : aiHealth?.status === 'standby'
+                  ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+            )}
+          >
+            {aiHealth ? aiHealth.status.toUpperCase() : 'CHECKING...'}
+          </span>
+        </div>
+
+        {aiHealth && (
+          <div className="mono-num mt-3 flex flex-wrap gap-3 text-[11px] text-[var(--wl-muted)]">
+            <span>Provider: {aiHealth.provider}</span>
+            <span>Adapter: {aiHealth.adapter ?? '—'}</span>
+            {aiHealth.availableAdapters.length > 0 && (
+              <span>Available: {aiHealth.availableAdapters.join(', ')}</span>
+            )}
+            {aiHealth.latencyMs !== null && <span>Probe: {aiHealth.latencyMs}ms</span>}
+          </div>
+        )}
       </section>
 
       {/* Push & Email Notification Channels */}

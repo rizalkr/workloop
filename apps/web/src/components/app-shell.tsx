@@ -13,6 +13,7 @@ import {
   Moon,
   Plus,
   Settings,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -20,6 +21,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
+import { AiDrawer } from './ai-drawer';
 import { NewTaskModal } from './new-task-modal';
 import { TaskDetailDrawer } from './task-detail-drawer';
 import { useTheme } from './theme-provider';
@@ -42,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     mode,
     userEmail,
     openNewTask,
+    openAiDrawer,
     openTask,
     notifications,
     unreadNotificationsCount,
@@ -239,6 +242,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <button
               type="button"
+              onClick={() => openAiDrawer()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 dark:text-indigo-300"
+              title="Open Workloop AI (Ctrl/Cmd + J)"
+            >
+              <Sparkles className="size-3.5" />
+              <span className="hidden sm:inline">Workloop AI</span>
+            </button>
+
+            <button
+              type="button"
               onClick={openNewTask}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
             >
@@ -253,6 +266,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <NewTaskModal />
       <TaskDetailDrawer />
+      <AiDrawer />
     </div>
   );
 }

@@ -47,6 +47,7 @@ export function TaskDetailDrawer() {
     shareLinks,
     createShareLink,
     revokeShareLink,
+    openAiDrawer,
   } = useWorkspace();
 
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
@@ -432,6 +433,37 @@ export function TaskDetailDrawer() {
                   >
                     <GitCommitHorizontal className="size-3.5" />
                     Submit v{detail.currentRoundNumber + 1}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/20 bg-indigo-500/5 px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                  <Sparkles className="size-3.5" />
+                  Workloop AI Actions
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAiDrawer(
+                        `Pecah feedback revisi untuk task "${detail.title}" (taskId: ${detail.id}) menjadi checklist revisi:\n`,
+                      )
+                    }
+                    className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+                  >
+                    Split Feedback
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAiDrawer(
+                        `Buatkan draft pesan WhatsApp siap review untuk task "${detail.title}" (taskId: ${detail.id}) dengan menyertakan info share link.`,
+                      )
+                    }
+                    className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+                  >
+                    Draft Review Msg
                   </button>
                 </div>
               </div>

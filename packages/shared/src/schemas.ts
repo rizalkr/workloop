@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AI_FEEDBACK_RATINGS,
   ALLOWED_ATTACHMENT_MIME_TYPES,
   API_KEY_SCOPES,
   DEVICE_PLATFORMS,
@@ -59,6 +60,7 @@ export const createTaskSchema = z.object({
   dueAt: optionalDateTimeSchema,
   requesterName: z.string().trim().max(120).nullable().optional(),
   tagIds: z.array(z.string().uuid()).max(20).optional(),
+  source: z.enum(['manual', 'ai_draft']).optional(),
 });
 
 export const updateTaskSchema = z
@@ -84,6 +86,7 @@ export const updateTaskStatusSchema = z.object({
 export const createRevisionRoundSchema = z.object({
   previewUrl: httpUrlSchema.nullable().optional(),
   summaryChangelog: z.string().trim().max(4000).nullable().optional(),
+  createdBy: z.enum(['owner', 'ai_draft']).optional(),
   items: z
     .array(
       z.object({
@@ -98,6 +101,7 @@ export const createRevisionRoundSchema = z.object({
 export const createRevisionItemSchema = z.object({
   content: z.string().trim().min(1).max(500),
   sourceNote: z.string().trim().max(500).nullable().optional(),
+  createdBy: z.enum(['owner', 'ai_draft']).optional(),
 });
 
 export const updateRevisionItemSchema = z
@@ -132,6 +136,7 @@ const revisionItemDraftSchema = z.object({
 export const updateRevisionDecisionSchema = z.object({
   decision: z.enum(REVISION_DECISIONS),
   markDone: z.boolean().optional(),
+  createdBy: z.enum(['owner', 'ai_draft']).optional(),
   items: z.array(revisionItemDraftSchema).max(50).optional(),
 });
 
@@ -237,3 +242,42 @@ export const registerDeviceTokenSchema = z.object({
   platform: z.enum(DEVICE_PLATFORMS),
   deviceLabel: z.string().trim().max(120).nullable().optional(),
 });
+
+export const aiToolCallSchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  type: z.literal('function').default('function'),
+  function: z.object({
+    name: z.string().trim().min(1).max(80),
+    arguments: z.record(z.unknown()).default({}),
+  }),
+});
+
+export const aiChatRequestSchema = z.object({
+  conversationId: z.string().uuid().nullable().optional(),
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().trim().min(1).max(6000),
+      }),
+    )
+    .min(1)
+    .max(30),
+  stream: z.boolean().optional().default(true),
+  maxNewTokens: z.number().int().min(64).max(2048).optional().default(768),
+});
+
+export const aiFeedbackSchema = z
+  .object({
+    messageId: z.string().uuid(),
+    rating: z.enum(AI_FEEDBACK_RATINGS).nullable().optional(),
+    correctedToolCalls: z.array(aiToolCallSchema).max(10).nullable().optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.rating != null ||
+      (data.correctedToolCalls != null && data.correctedToolCalls.length > 0) ||
+      Boolean(data.notes && data.notes.length > 0),
+    { message: 'Provide a rating, correctedToolCalls, or notes' },
+  );

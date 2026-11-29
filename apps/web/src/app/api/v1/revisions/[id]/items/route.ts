@@ -41,7 +41,7 @@ export async function POST(
           taskId: round.taskId,
           content: parsed.data.content,
           sourceNote: parsed.data.sourceNote ?? null,
-          createdBy: 'owner',
+          createdBy: parsed.data.createdBy ?? 'owner',
         })
         .returning();
 

@@ -59,7 +59,7 @@ export async function PATCH(
             content: item.content,
             sourceNote: item.sourceNote ?? null,
             position: idx,
-            createdBy: 'owner',
+            createdBy: parsed.data.createdBy ?? 'owner',
           })),
         );
       }
