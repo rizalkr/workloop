@@ -16,6 +16,24 @@ export interface AuthContext {
   scopes: ApiKeyScope[];
 }
 
+const DEFAULT_LOCAL_DEV_USER_ID = '00000000-0000-4000-8000-000000000001';
+const DEFAULT_LOCAL_DEV_USER_EMAIL = 'dev@workloop.local';
+
+export function isLocalDevAuthEnabled(): boolean {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.LOCAL_DEV_AUTH?.trim() === 'true' &&
+    !isSupabaseServerConfigured()
+  );
+}
+
+export function getLocalDevUser(): { id: string; email: string } {
+  return {
+    id: process.env.LOCAL_DEV_USER_ID?.trim() || DEFAULT_LOCAL_DEV_USER_ID,
+    email: process.env.LOCAL_DEV_USER_EMAIL?.trim() || DEFAULT_LOCAL_DEV_USER_EMAIL,
+  };
+}
+
 export class AuthHttpError extends Error {
   constructor(
     public readonly code: string,
@@ -124,6 +142,9 @@ export async function resolveApiAuth(
   }
 
   if (!isSupabaseServerConfigured()) {
+    if (isLocalDevAuthEnabled()) {
+      return { ownerId: getLocalDevUser().id, authType: 'session', scopes: ['all'] };
+    }
     throw new AuthHttpError('AUTH_UNCONFIGURED', 'Supabase auth is not configured', 503);
   }
 

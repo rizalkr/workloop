@@ -37,6 +37,7 @@ import {
   DEMO_TAGS,
   DEMO_TASKS,
 } from './demo-data';
+import { getLocalDevUser, isLocalDevAuthEnabled } from './auth';
 import { isFcmServerConfigured } from './fcm';
 import { getConfiguredEmailProvider, type EmailProvider } from './mailer';
 import { createServerSupabaseClient, isSupabaseServerConfigured } from './supabase/server';
@@ -75,7 +76,10 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
   const fcmServerEnabled = isFcmServerConfigured();
   const mailerProvider = getConfiguredEmailProvider();
 
-  if (!isDatabaseConfigured() || !isSupabaseServerConfigured()) {
+  const supabaseConfigured = isSupabaseServerConfigured();
+  const localDevAuth = isLocalDevAuthEnabled();
+
+  if (!isDatabaseConfigured() || (!supabaseConfigured && !localDevAuth)) {
     const detailsMap: Record<string, TaskDetailDto> = {};
     for (const task of DEMO_TASKS) {
       detailsMap[task.id] = task;
@@ -101,10 +105,16 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
     };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user: { id: string; email?: string | null } | null = null;
+  if (supabaseConfigured) {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user: supabaseUser },
+    } = await supabase.auth.getUser();
+    user = supabaseUser;
+  } else if (localDevAuth) {
+    user = getLocalDevUser();
+  }
 
   if (!user) {
     return {
