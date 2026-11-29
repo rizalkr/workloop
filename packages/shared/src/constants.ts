@@ -1,0 +1,96 @@
+export const TASK_STATUSES = [
+  'backlog',
+  'in_progress',
+  'ready_for_review',
+  'revision_needed',
+  'approved',
+  'done',
+] as const;
+
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  backlog: 'Backlog',
+  in_progress: 'In Progress',
+  ready_for_review: 'Ready for Review',
+  revision_needed: 'Revision Needed',
+  approved: 'Approved',
+  done: 'Done',
+};
+
+export const TASK_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
+export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  urgent: 'Urgent',
+};
+
+export const TASK_SOURCES = [
+  'manual',
+  'ai_draft',
+  'stakeholder_link',
+  'recurring',
+  'api_key',
+] as const;
+export type TaskSource = (typeof TASK_SOURCES)[number];
+
+export const PROJECT_CATEGORIES = ['web_dev', 'bi', 'general'] as const;
+export type ProjectCategory = (typeof PROJECT_CATEGORIES)[number];
+
+export const REVISION_DECISIONS = ['pending', 'revision_requested', 'approved'] as const;
+export type RevisionDecision = (typeof REVISION_DECISIONS)[number];
+
+export const SHARE_LINK_SCOPES = ['project', 'task'] as const;
+export type ShareLinkScope = (typeof SHARE_LINK_SCOPES)[number];
+
+export const RECURRING_CADENCES = ['daily', 'weekly', 'monthly'] as const;
+export type RecurringCadence = (typeof RECURRING_CADENCES)[number];
+
+export const REMINDER_KINDS = ['custom', 'h_minus_1', 'h_zero', 'overdue'] as const;
+export type ReminderKind = (typeof REMINDER_KINDS)[number];
+
+export const NOTIFICATION_TYPES = [
+  'reminder',
+  'overdue',
+  'recurring_spawned',
+  'stakeholder_request',
+  'stakeholder_revision',
+  'stakeholder_approved',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const DEVICE_PLATFORMS = ['web_fcm', 'android_fcm'] as const;
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
+
+export const API_KEY_SCOPES = [
+  'tasks:read',
+  'tasks:write',
+  'revisions:read',
+  'revisions:write',
+  'attachments:write',
+  'notifications:read',
+  'all',
+] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
+export const ALLOWED_ATTACHMENT_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+  'text/csv',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+] as const;
+
+export const MAX_ATTACHMENT_SIZE_BYTES = 15 * 1024 * 1024;
+
+export const DEFAULT_TAG_PRESETS = [
+  { name: 'Web Dev', color: '#4F46E5' },
+  { name: 'BI', color: '#0D9488' },
+  { name: 'Dashboard', color: '#0284C7' },
+  { name: 'Bug', color: '#DC2626' },
+  { name: 'Ad-hoc', color: '#D97706' },
+] as const;

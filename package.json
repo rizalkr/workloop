@@ -1,0 +1,21 @@
+{
+  "name": "workloop",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "pnpm --filter @workloop/web db:generate",
+    "db:migrate": "pnpm --filter @workloop/web db:migrate",
+    "db:push": "pnpm --filter @workloop/web db:push",
+    "db:studio": "pnpm --filter @workloop/web db:studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4"
+  }
+}

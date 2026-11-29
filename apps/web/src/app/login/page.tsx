@@ -1,0 +1,149 @@
+'use client';
+
+import { ArrowRight, Layers, ShieldAlert } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
+
+export default function LoginPage() {
+  const router = useRouter();
+  const configured = isSupabaseClientConfigured();
+
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!configured) return;
+
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const supabase = createBrowserSupabaseClient();
+      if (isSignUp) {
+        const { error: signUpError } = await supabase.auth.signUp({ email, password });
+        if (signUpError) throw signUpError;
+        setNotice('Account created. Check your inbox or sign in directly if confirmation is disabled.');
+        setIsSignUp(false);
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+        if (signInError) throw signInError;
+        router.push('/today');
+        router.refresh();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-[var(--wl-bg)] px-4 py-12">
+      <div className="w-full max-w-md rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-6 sm:p-8">
+        <div className="mb-6 flex items-center gap-2.5">
+          <div className="flex size-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
+            <Layers className="size-4" />
+          </div>
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-[var(--wl-text)]">Workloop</h1>
+            <p className="text-xs text-[var(--wl-muted)]">
+              Task, BI Schedule & Versioned Revision Tracker
+            </p>
+          </div>
+        </div>
+
+        {!configured ? (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm text-amber-700 dark:text-amber-300">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+              <div>
+                <p className="font-medium">Preview Mode Active</p>
+                <p className="mt-1 text-xs opacity-90">
+                  Supabase credentials are not set in <code className="mono-num">.env.local</code>.
+                  You can inspect the full workspace UI directly in local preview mode.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/today"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700"
+            >
+              Open Preview Workspace
+              <ArrowRight className="size-4" />
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
+                Email Address
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+                className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 6 characters"
+                className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+
+            {error && (
+              <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                {error}
+              </p>
+            )}
+
+            {notice && (
+              <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                {notice}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In to Workloop'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsSignUp((prev) => !prev);
+                setError(null);
+              }}
+              className="w-full text-center text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+            >
+              {isSignUp ? 'Already have an account? Sign in' : 'First time? Create owner account'}
+            </button>
+          </form>
+        )}
+      </div>
+    </main>
+  );
+}

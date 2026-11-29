@@ -1,0 +1,932 @@
+'use client';
+
+import {
+  TASK_STATUSES,
+  TASK_STATUS_LABELS,
+  type TaskDetailDto,
+  type TaskStatus,
+} from '@workloop/shared';
+import {
+  BellRing,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  FileText,
+  GitCommitHorizontal,
+  Link2,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { cn } from '@/lib/cn';
+import { formatDueShort, PriorityText, StatusBadge, TagPill } from './task-badges';
+import { useWorkspace } from './workspace-context';
+
+export function TaskDetailDrawer() {
+  const {
+    selectedTaskId,
+    closeTask,
+    loadTaskDetail,
+    updateTaskStatus,
+    submitRevisionRound,
+    decideRevisionRound,
+    addRevisionItem,
+    toggleRevisionItem,
+    deleteRevisionItem,
+    uploadTaskAttachment,
+    deleteAttachment,
+    getAttachmentDownloadUrl,
+    createTaskReminder,
+    deleteTaskReminder,
+    shareLinks,
+    createShareLink,
+    revokeShareLink,
+  } = useWorkspace();
+
+  const [detail, setDetail] = useState<TaskDetailDto | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [changelog, setChangelog] = useState('');
+  const [showRoundForm, setShowRoundForm] = useState(false);
+  const [showSharePanel, setShowSharePanel] = useState(false);
+  const [newItemText, setNewItemText] = useState('');
+  const [reviseRoundId, setReviseRoundId] = useState<string | null>(null);
+  const [reviseItemText, setReviseItemText] = useState('');
+
+  // Share link form
+  const [shareLabel, setShareLabel] = useState('');
+  const [sharePin, setSharePin] = useState('');
+  const [shareExpiryDays, setShareExpiryDays] = useState('14');
+  const [shareCanRevise, setShareCanRevise] = useState(true);
+  const [revealedShareUrl, setRevealedShareUrl] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  // Custom reminder form
+  const [remindLocal, setRemindLocal] = useState('');
+  const [remindPush, setRemindPush] = useState(true);
+  const [remindEmail, setRemindEmail] = useState(false);
+
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!selectedTaskId) {
+      setDetail(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setFeedbackMsg(null);
+    setShowRoundForm(false);
+    setShowSharePanel(false);
+    setRevealedShareUrl(null);
+    setReviseRoundId(null);
+
+    loadTaskDetail(selectedTaskId)
+      .then((res) => {
+        if (!cancelled) setDetail(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setFeedbackMsg(err instanceof Error ? err.message : 'Failed to load task details');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTaskId, loadTaskDetail]);
+
+  if (!selectedTaskId) return null;
+
+  const latestRound = detail?.revisionRounds[0] ?? null;
+  const allLatestResolved =
+    Boolean(latestRound) &&
+    (latestRound?.items.length ?? 0) > 0 &&
+    latestRound!.items.every((item) => item.isResolved);
+  const taskShareLinks = detail ? shareLinks.filter((link) => link.taskId === detail.id) : [];
+
+  async function handleStatusChange(nextStatus: TaskStatus) {
+    if (!detail) return;
+    await updateTaskStatus(detail.id, nextStatus);
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            status: nextStatus,
+            completedAt: nextStatus === 'done' ? new Date().toISOString() : null,
+          }
+        : prev,
+    );
+  }
+
+  async function handleRoundSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+
+    try {
+      const updated = await submitRevisionRound(detail.id, {
+        previewUrl: previewUrl.trim() || null,
+        summaryChangelog: changelog.trim() || null,
+      });
+      if (updated) setDetail(updated);
+      setPreviewUrl('');
+      setChangelog('');
+      setShowRoundForm(false);
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to submit revision round');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApproveRound(roundId: string, markDone: boolean) {
+    if (!detail) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      const updated = await decideRevisionRound(detail.id, roundId, {
+        decision: 'approved',
+        markDone,
+      });
+      if (updated) setDetail(updated);
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to update decision');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestRevisionDecision(e: FormEvent, roundId: string) {
+    e.preventDefault();
+    if (!detail) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      const items = reviseItemText.trim()
+        ? [{ content: reviseItemText.trim(), sourceNote: 'Owner review decision' }]
+        : undefined;
+      const updated = await decideRevisionRound(detail.id, roundId, {
+        decision: 'revision_requested',
+        items,
+      });
+      if (updated) setDetail(updated);
+      setReviseRoundId(null);
+      setReviseItemText('');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to request revision');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddChecklistItem(e: FormEvent) {
+    e.preventDefault();
+    if (!detail || !latestRound || !newItemText.trim()) return;
+    const text = newItemText.trim();
+    setNewItemText('');
+    await addRevisionItem(detail.id, latestRound.id, text);
+    const refreshed = await loadTaskDetail(detail.id);
+    if (refreshed) setDetail(refreshed);
+  }
+
+  async function handleToggleItem(roundId: string, itemId: string, current: boolean) {
+    if (!detail) return;
+    await toggleRevisionItem(detail.id, roundId, itemId, !current);
+    const refreshed = await loadTaskDetail(detail.id);
+    if (refreshed) setDetail(refreshed);
+  }
+
+  async function handleDeleteItem(roundId: string, itemId: string) {
+    if (!detail) return;
+    await deleteRevisionItem(detail.id, roundId, itemId);
+    const refreshed = await loadTaskDetail(detail.id);
+    if (refreshed) setDetail(refreshed);
+  }
+
+  async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !detail) return;
+
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      await uploadTaskAttachment(detail.id, file, latestRound?.id ?? null);
+      const refreshed = await loadTaskDetail(detail.id);
+      if (refreshed) setDetail(refreshed);
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteAttachment(attachmentId: string) {
+    if (!detail) return;
+    await deleteAttachment(detail.id, attachmentId);
+    const refreshed = await loadTaskDetail(detail.id);
+    if (refreshed) setDetail(refreshed);
+  }
+
+  async function handleOpenAttachment(attachmentId: string) {
+    try {
+      const url = await getAttachmentDownloadUrl(attachmentId);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Could not open attachment');
+    }
+  }
+
+  async function handleCreateShareLink(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      const res = await createShareLink({
+        scope: 'task',
+        taskId: detail.id,
+        label: shareLabel.trim() || null,
+        pin: sharePin.trim() || null,
+        canCreateRequest: false,
+        canSubmitRevision: shareCanRevise,
+        expiresInDays: shareExpiryDays === 'never' ? null : Number(shareExpiryDays),
+      });
+      if (res) {
+        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+        setRevealedShareUrl(`${origin}${res.sharePath}`);
+      }
+      setShareLabel('');
+      setSharePin('');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to create share link');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyShareUrl() {
+    if (!revealedShareUrl) return;
+    await navigator.clipboard.writeText(revealedShareUrl);
+    setCopiedShare(true);
+    setTimeout(() => setCopiedShare(false), 2000);
+  }
+
+  async function handleCreateReminder(e: FormEvent) {
+    e.preventDefault();
+    if (!detail || !remindLocal) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      await createTaskReminder(detail.id, {
+        remindAt: new Date(remindLocal).toISOString(),
+        channelPush: remindPush,
+        channelEmail: remindEmail,
+      });
+      const refreshed = await loadTaskDetail(detail.id);
+      if (refreshed) setDetail(refreshed);
+      setRemindLocal('');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to schedule reminder');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteReminder(reminderId: string) {
+    if (!detail) return;
+    await deleteTaskReminder(detail.id, reminderId);
+    const refreshed = await loadTaskDetail(detail.id);
+    if (refreshed) setDetail(refreshed);
+  }
+
+  const dueInfo = detail ? formatDueShort(detail.dueAt) : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Task details"
+    >
+      <div className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--wl-border)] px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            {detail && <StatusBadge status={detail.status} />}
+            {detail && detail.currentRoundNumber > 0 && (
+              <span className="mono-num rounded border border-[var(--wl-border)] bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--wl-text)]">
+                v{detail.currentRoundNumber}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {detail && (
+              <button
+                type="button"
+                onClick={() => setShowSharePanel((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+              >
+                <Link2 className="size-3.5" />
+                Share
+              </button>
+            )}
+            {detail && detail.status !== 'done' && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('done')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="size-3.5" />
+                Mark as Done
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={closeTask}
+              aria-label="Close drawer"
+              className="rounded-md p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+          {loading && !detail ? (
+            <p className="text-xs text-[var(--wl-muted)]">Loading task details...</p>
+          ) : !detail ? (
+            <p className="text-xs text-[var(--wl-muted)]">Task not found.</p>
+          ) : (
+            <>
+              <div>
+                <h2 className="text-lg font-semibold leading-snug text-[var(--wl-text)]">
+                  {detail.title}
+                </h2>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[var(--wl-muted)]">
+                  {detail.projectName && <span>{detail.projectName}</span>}
+                  <PriorityText priority={detail.priority} />
+                  {dueInfo && (
+                    <span
+                      className={cn(
+                        'mono-num',
+                        dueInfo.isOverdue && detail.status !== 'done' && 'text-red-600 dark:text-red-400',
+                      )}
+                    >
+                      Due {dueInfo.label}
+                    </span>
+                  )}
+                  {detail.requesterName && <span>Requester: {detail.requesterName}</span>}
+                </div>
+                {detail.tags.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {detail.tags.map((tag) => (
+                      <TagPill key={tag.id} tag={tag} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
+                    Workflow Status
+                  </label>
+                  <select
+                    value={detail.status}
+                    onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
+                    className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                  >
+                    {TASK_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {TASK_STATUS_LABELS[status]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
+                    <Upload className="size-3.5" />
+                    {busy ? 'Uploading...' : 'Attach File (R2)'}
+                    <input type="file" className="hidden" disabled={busy} onChange={handleFileUpload} />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowRoundForm((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                  >
+                    <GitCommitHorizontal className="size-3.5" />
+                    Submit v{detail.currentRoundNumber + 1}
+                  </button>
+                </div>
+              </div>
+
+              {showSharePanel && (
+                <section className="space-y-3 rounded-lg border border-indigo-500/35 bg-[var(--wl-bg)] p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-[var(--wl-text)]">
+                      Stakeholder Deliverable Review Link (/r/[token])
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowSharePanel(false)}
+                      className="text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleCreateShareLink} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      value={shareLabel}
+                      onChange={(e) => setShareLabel(e.target.value)}
+                      placeholder="Label (e.g., Manager Review)"
+                      className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={sharePin}
+                      onChange={(e) => setSharePin(e.target.value)}
+                      placeholder="Optional PIN (4-8 digits)"
+                      className="mono-num rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                    />
+                    <select
+                      value={shareExpiryDays}
+                      onChange={(e) => setShareExpiryDays(e.target.value)}
+                      className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
+                    >
+                      <option value="7">Expires in 7 days</option>
+                      <option value="14">Expires in 14 days</option>
+                      <option value="30">Expires in 30 days</option>
+                      <option value="never">No expiration</option>
+                    </select>
+
+                    <label className="flex items-center gap-2 text-xs text-[var(--wl-muted)] sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={shareCanRevise}
+                        onChange={(e) => setShareCanRevise(e.target.checked)}
+                        className="size-3.5 accent-indigo-600"
+                      />
+                      Allow stakeholder to Approve / Request Revision
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                    >
+                      Create Review Link
+                    </button>
+                  </form>
+
+                  {revealedShareUrl && (
+                    <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
+                      <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        Share URL created (copy now — token is hashed on server):
+                      </p>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <code className="mono-num flex-1 truncate rounded border border-emerald-500/30 bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] text-[var(--wl-text)]">
+                          {revealedShareUrl}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={copyShareUrl}
+                          className="inline-flex items-center gap-1 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] text-[var(--wl-text)]"
+                        >
+                          {copiedShare ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                          {copiedShare ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {taskShareLinks.length > 0 && (
+                    <div className="space-y-1.5">
+                      {taskShareLinks.map((link) => (
+                        <div
+                          key={link.id}
+                          className="flex items-center justify-between rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-[11px]"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="font-medium text-[var(--wl-text)]">
+                              {link.label || 'Review Link'}
+                            </span>
+                            {link.hasPin && (
+                              <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] text-indigo-600 dark:text-indigo-300">
+                                PIN
+                              </span>
+                            )}
+                            {link.revokedAt && (
+                              <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400">
+                                Revoked
+                              </span>
+                            )}
+                          </div>
+                          {!link.revokedAt && (
+                            <button
+                              type="button"
+                              onClick={() => void revokeShareLink(link.id)}
+                              className="text-red-600 hover:underline dark:text-red-400"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {detail.description && (
+                <div className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3.5">
+                  <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
+                    Description
+                  </p>
+                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--wl-text)]">
+                    {detail.description}
+                  </p>
+                </div>
+              )}
+
+              {feedbackMsg && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                  {feedbackMsg}
+                </p>
+              )}
+
+              {allLatestResolved && detail.status === 'revision_needed' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+                    <Sparkles className="size-4 shrink-0" />
+                    <span>
+                      All checklist items in v{latestRound?.versionNumber} are resolved. Ready to submit
+                      v{detail.currentRoundNumber + 1}?
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRoundForm(true)}
+                    className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+                  >
+                    Submit v{detail.currentRoundNumber + 1}
+                  </button>
+                </div>
+              )}
+
+              {showRoundForm && (
+                <form
+                  onSubmit={handleRoundSubmit}
+                  className="space-y-3 rounded-lg border border-indigo-500/40 bg-[var(--wl-bg)] p-4"
+                >
+                  <p className="text-xs font-semibold text-[var(--wl-text)]">
+                    Submit Deliverable Round v{detail.currentRoundNumber + 1}
+                  </p>
+                  <input
+                    type="url"
+                    value={previewUrl}
+                    onChange={(e) => setPreviewUrl(e.target.value)}
+                    placeholder="Preview / Dashboard URL (https://...)"
+                    className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                  />
+                  <textarea
+                    rows={2}
+                    value={changelog}
+                    onChange={(e) => setChangelog(e.target.value)}
+                    placeholder="Summary changelog for this deliverable..."
+                    className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowRoundForm(false)}
+                      className="rounded-md border border-[var(--wl-border)] px-3 py-1.5 text-xs text-[var(--wl-muted)]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                    >
+                      Save Round v{detail.currentRoundNumber + 1}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {detail.attachments.length > 0 && (
+                <section className="space-y-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
+                    <Paperclip className="size-3.5" />
+                    Private R2 Attachments ({detail.attachments.length})
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {detail.attachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs hover:border-indigo-500/50"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenAttachment(att.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--wl-text)]"
+                        >
+                          <FileText className="size-3.5 shrink-0 text-indigo-500" />
+                          <span className="truncate">{att.originalFilename}</span>
+                        </button>
+                        <div className="ml-2 flex shrink-0 items-center gap-2">
+                          <span className="mono-num text-[10px] text-[var(--wl-muted)]">
+                            {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteAttachment(att.id)}
+                            aria-label={`Delete ${att.originalFilename}`}
+                            className="text-[var(--wl-muted)] hover:text-red-500"
+                          >
+                            <Trash2 className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
+                  Revision Rounds ({detail.revisionRounds.length})
+                </h3>
+
+                {detail.revisionRounds.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
+                    No revision rounds yet. Personal tasks can be completed directly with Mark as Done, or
+                    click Submit v1 to track deliverables and checklists.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {detail.revisionRounds.map((round, idx) => (
+                      <div
+                        key={round.id}
+                        className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="mono-num rounded bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
+                              v{round.versionNumber}
+                            </span>
+                            <span className="text-[11px] capitalize text-[var(--wl-muted)]">
+                              {round.decision.replace('_', ' ')}
+                              {round.decidedBy ? ` (${round.decidedBy})` : ''}
+                            </span>
+                          </div>
+                          {round.previewUrl && (
+                            <a
+                              href={round.previewUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                            >
+                              Preview
+                              <ExternalLink className="size-3" />
+                            </a>
+                          )}
+                        </div>
+
+                        {round.summaryChangelog && (
+                          <p className="mt-2 text-xs text-[var(--wl-text)]">{round.summaryChangelog}</p>
+                        )}
+
+                        {idx === 0 && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--wl-border)] pt-2.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleApproveRound(round.id, false)}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                            >
+                              <Check className="size-3" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleApproveRound(round.id, true)}
+                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="size-3" />
+                              Approve &amp; Done
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                setReviseRoundId((prev) => (prev === round.id ? null : round.id))
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                            >
+                              <RotateCcw className="size-3" />
+                              Request Revision
+                            </button>
+                          </div>
+                        )}
+
+                        {reviseRoundId === round.id && (
+                          <form
+                            onSubmit={(e) => void handleRequestRevisionDecision(e, round.id)}
+                            className="mt-2 flex items-center gap-2"
+                          >
+                            <input
+                              type="text"
+                              value={reviseItemText}
+                              onChange={(e) => setReviseItemText(e.target.value)}
+                              placeholder="Optional initial revision item..."
+                              className="flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
+                            />
+                            <button
+                              type="submit"
+                              disabled={busy}
+                              className="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                            >
+                              Mark Revision Needed
+                            </button>
+                          </form>
+                        )}
+
+                        {round.items.length > 0 && (
+                          <ul className="mt-3 space-y-1.5 border-t border-[var(--wl-border)] pt-2.5">
+                            {round.items.map((item) => (
+                              <li key={item.id} className="flex items-start justify-between gap-2">
+                                <label className="flex flex-1 cursor-pointer items-start gap-2 text-xs">
+                                  <input
+                                    type="checkbox"
+                                    checked={item.isResolved}
+                                    onChange={() =>
+                                      void handleToggleItem(round.id, item.id, item.isResolved)
+                                    }
+                                    className="mt-0.5 size-3.5 rounded border-[var(--wl-border)] accent-indigo-600"
+                                  />
+                                  <span
+                                    className={cn(
+                                      item.isResolved
+                                        ? 'text-[var(--wl-muted)] line-through'
+                                        : 'text-[var(--wl-text)]',
+                                    )}
+                                  >
+                                    {item.content}
+                                  </span>
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteItem(round.id, item.id)}
+                                  aria-label="Delete revision item"
+                                  className="text-[var(--wl-muted)] hover:text-red-500"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {idx === 0 && (
+                          <form
+                            onSubmit={handleAddChecklistItem}
+                            className="mt-3 flex items-center gap-2 border-t border-[var(--wl-border)] pt-2.5"
+                          >
+                            <input
+                              type="text"
+                              value={newItemText}
+                              onChange={(e) => setNewItemText(e.target.value)}
+                              placeholder="Log revision point from WhatsApp or meeting..."
+                              className="flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                            />
+                            <button
+                              type="submit"
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+                            >
+                              <Plus className="size-3" />
+                              Add
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
+                  <BellRing className="size-3.5" />
+                  Reminders ({detail.reminders.length})
+                </h3>
+
+                <form
+                  onSubmit={handleCreateReminder}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3"
+                >
+                  <input
+                    type="datetime-local"
+                    required
+                    value={remindLocal}
+                    onChange={(e) => setRemindLocal(e.target.value)}
+                    className="mono-num flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                  />
+                  <label className="flex items-center gap-1 text-[11px] text-[var(--wl-muted)]">
+                    <input
+                      type="checkbox"
+                      checked={remindPush}
+                      onChange={(e) => setRemindPush(e.target.checked)}
+                      className="size-3.5 accent-indigo-600"
+                    />
+                    Push
+                  </label>
+                  <label className="flex items-center gap-1 text-[11px] text-[var(--wl-muted)]">
+                    <input
+                      type="checkbox"
+                      checked={remindEmail}
+                      onChange={(e) => setRemindEmail(e.target.checked)}
+                      className="size-3.5 accent-indigo-600"
+                    />
+                    Email
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+                  >
+                    <Plus className="size-3" />
+                    Schedule
+                  </button>
+                </form>
+
+                {detail.reminders.length > 0 && (
+                  <div className="space-y-1.5">
+                    {detail.reminders.map((rem) => (
+                      <div
+                        key={rem.id}
+                        className="flex items-center justify-between rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[10px] uppercase text-[var(--wl-muted)]">
+                            {rem.kind}
+                          </span>
+                          <span className="mono-num text-[var(--wl-text)]">
+                            {new Date(rem.remindAt).toLocaleString()}
+                          </span>
+                          {rem.channelPush && (
+                            <span className="text-[10px] text-indigo-600 dark:text-indigo-300">Push</span>
+                          )}
+                          {rem.channelEmail && (
+                            <span className="text-[10px] text-emerald-600 dark:text-emerald-300">
+                              Email
+                            </span>
+                          )}
+                          {rem.sentAt && (
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                              Sent
+                            </span>
+                          )}
+                        </div>
+                        {!rem.sentAt && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteReminder(rem.id)}
+                            aria-label="Cancel reminder"
+                            className="text-[var(--wl-muted)] hover:text-red-500"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --wl-bg: #F8FAFC;
+  --wl-surface: #FFFFFF;
+  --wl-elevated: #F1F5F9;
+  --wl-border: #E2E8F0;
+  --wl-text: #0F172A;
+  --wl-muted: #475569;
+  --wl-accent: #4F46E5;
+  --wl-accent-hover: #4338CA;
+}
+
+.dark {
+  --wl-bg: #090D16;
+  --wl-surface: #111827;
+  --wl-elevated: #1E293B;
+  --wl-border: rgba(148, 163, 184, 0.16);
+  --wl-text: #F8FAFC;
+  --wl-muted: #94A3B8;
+  --wl-accent: #6366F1;
+  --wl-accent-hover: #818CF8;
+}
+
+body {
+  background-color: var(--wl-bg);
+  color: var(--wl-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

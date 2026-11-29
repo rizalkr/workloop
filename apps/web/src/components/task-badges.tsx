@@ -1,0 +1,79 @@
+import {
+  TASK_PRIORITY_LABELS,
+  TASK_STATUS_LABELS,
+  type TagDto,
+  type TaskPriority,
+  type TaskStatus,
+} from '@workloop/shared';
+import { cn } from '@/lib/cn';
+
+const STATUS_CLASSES: Record<TaskStatus, string> = {
+  backlog: 'border-slate-300/70 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300',
+  in_progress:
+    'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/30 dark:text-indigo-300',
+  ready_for_review:
+    'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:text-sky-300',
+  revision_needed:
+    'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/30 dark:text-amber-300',
+  approved:
+    'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-300',
+  done: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-300',
+};
+
+const PRIORITY_CLASSES: Record<TaskPriority, string> = {
+  low: 'text-slate-500 dark:text-slate-400',
+  medium: 'text-sky-600 dark:text-sky-400',
+  high: 'text-amber-600 dark:text-amber-400',
+  urgent: 'text-red-600 dark:text-red-400 font-semibold',
+};
+
+export function StatusBadge({ status }: { status: TaskStatus }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap',
+        STATUS_CLASSES[status],
+      )}
+    >
+      {TASK_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+export function PriorityText({ priority }: { priority: TaskPriority }) {
+  return (
+    <span className={cn('text-[11px] font-medium uppercase tracking-wide', PRIORITY_CLASSES[priority])}>
+      {TASK_PRIORITY_LABELS[priority]}
+    </span>
+  );
+}
+
+export function TagPill({ tag }: { tag: TagDto }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--wl-border)] bg-[var(--wl-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--wl-text)]">
+      <span
+        className="size-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: tag.color }}
+        aria-hidden="true"
+      />
+      {tag.name}
+    </span>
+  );
+}
+
+export function formatDueShort(iso: string | null): { label: string; isOverdue: boolean } | null {
+  if (!iso) return null;
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return null;
+
+  const isOverdue = target.getTime() < Date.now();
+  const formatted = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(target);
+
+  return { label: formatted, isOverdue };
+}

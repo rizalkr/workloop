@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Cache
+.next/
+.turbo/
+dist/
+out/
+*.tsbuildinfo
+
+# Environment
+.env
+.env*.local
+!.env.example
+
+# OS & Logs
+.DS_Store
+*.log
+npm-debug.log*
+pnpm-debug.log*

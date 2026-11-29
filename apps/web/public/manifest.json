@@ -1,0 +1,9 @@
+{
+  "name": "Workloop",
+  "short_name": "Workloop",
+  "description": "Personal task, BI schedule, and versioned revision tracker for Web Developers and BI Analysts.",
+  "start_url": "/today",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#4F46E5"
+}
