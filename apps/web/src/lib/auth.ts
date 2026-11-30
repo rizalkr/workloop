@@ -8,6 +8,7 @@ import { getDb, isDatabaseConfigured } from '@/db';
 import { apiKeys } from '@/db/schema';
 import { hashSecret } from './api-keys';
 import { fail } from './api-response';
+import { getSupabasePublicConfig } from './supabase/env';
 import { createServerSupabaseClient, isSupabaseServerConfigured } from './supabase/server';
 
 export interface AuthContext {
@@ -52,13 +53,12 @@ export function authErrorResponse(error: unknown) {
 }
 
 async function resolveBearerJwt(token: string): Promise<string> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anonKey) {
+  const config = getSupabasePublicConfig();
+  if (!config) {
     throw new AuthHttpError('AUTH_UNCONFIGURED', 'Supabase auth is not configured', 503);
   }
 
-  const supabase = createClient(url, anonKey, {
+  const supabase = createClient(config.url, config.key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 

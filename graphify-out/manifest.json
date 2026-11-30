@@ -486,9 +486,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/lib/auth.ts": {
-    "mtime": 1795961460.8795638,
-    "seen": 1795961976.9376242,
-    "ast_hash": "b969204c1123bb97ad7266e1da64e369",
+    "mtime": 1795998774.4141529,
+    "seen": 1795998814.8643565,
+    "ast_hash": "614d5dd0434b8f9fab6f5a68eb742f42",
     "semantic_hash": ""
   },
   "apps/web/src/lib/cn.ts": {
@@ -552,21 +552,21 @@
     "semantic_hash": ""
   },
   "apps/web/src/lib/supabase/client.ts": {
-    "mtime": 1795942470.243011,
-    "seen": 1795961976.9376357,
-    "ast_hash": "f3a76c7cf8bb0cab8cbcb93f16b29ba3",
+    "mtime": 1795998769.8379738,
+    "seen": 1795998814.8647888,
+    "ast_hash": "b95fb3c4b59c176271999a70debc0891",
     "semantic_hash": ""
   },
   "apps/web/src/lib/supabase/middleware.ts": {
-    "mtime": 1795942931.2649527,
-    "seen": 1795961976.9376364,
-    "ast_hash": "d8efe7a523599bb798b0f517840e35af",
+    "mtime": 1795998772.1390638,
+    "seen": 1795998814.8647926,
+    "ast_hash": "6f4cde9769797976e88a51387b653873",
     "semantic_hash": ""
   },
   "apps/web/src/lib/supabase/server.ts": {
-    "mtime": 1795942933.1249366,
-    "seen": 1795961976.9376373,
-    "ast_hash": "98a513004557c39b82ff38fe564a4756",
+    "mtime": 1795998770.9650178,
+    "seen": 1795998814.8647957,
+    "ast_hash": "95270f68eae2139e7b0e28f5c0c62712",
     "semantic_hash": ""
   },
   "apps/web/src/lib/task-queries.ts": {
@@ -657,6 +657,12 @@
     "mtime": 1795941521.5969582,
     "seen": 1795961976.937651,
     "ast_hash": "8af7f84c056dcf09430d68c6f08ebfb3",
+    "semantic_hash": ""
+  },
+  "apps/web/src/lib/supabase/env.ts": {
+    "mtime": 1795998759.919586,
+    "seen": 1795998814.8647907,
+    "ast_hash": "73671dea2ba0003c747daedc91646df6",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
