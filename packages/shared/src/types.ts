@@ -1,7 +1,9 @@
 import type { z } from 'zod';
 import type {
+  AiByokPreset,
   AiDraftCardKind,
   AiFeedbackRating,
+  AiProviderSource,
   AiReadToolName,
   AiReviewChannel,
   ApiKeyScope,
@@ -255,6 +257,7 @@ export interface AiToolCall {
     name: string;
     arguments: Record<string, unknown>;
   };
+  extra_content?: Record<string, unknown>;
 }
 
 export interface AiHealthDto {
@@ -266,6 +269,33 @@ export interface AiHealthDto {
   device: string | null;
   dtype: string | null;
   latencyMs: number | null;
+  source?: AiProviderSource;
+  activeSource?: AiProviderSource;
+  byokConfigured?: boolean;
+  byokPreset?: AiByokPreset | null;
+  byokModel?: string | null;
+  serverConfigured?: boolean;
+  serverModel?: string | null;
+}
+
+export interface AiUserSettingsDto {
+  activeSource: AiProviderSource;
+  providerPreset: AiByokPreset;
+  baseUrl: string | null;
+  modelName: string;
+  hasApiKey: boolean;
+  apiKeyHint: string | null;
+  serverDefaultConfigured: boolean;
+  serverDefaultModel: string | null;
+  encryptionConfigured: boolean;
+  updatedAt: string | null;
+}
+
+export interface AiConnectionTestResultDto {
+  ok: boolean;
+  latencyMs: number;
+  model: string;
+  message: string;
 }
 
 export interface AiReadCitationDto {

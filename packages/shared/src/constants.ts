@@ -148,3 +148,52 @@ export type AiReviewChannel = (typeof AI_REVIEW_CHANNELS)[number];
 export const SUPPORTED_LOCALES = ['id', 'en'] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = 'id';
+
+export const AI_PROVIDER_SOURCES = ['server', 'byok'] as const;
+export type AiProviderSource = (typeof AI_PROVIDER_SOURCES)[number];
+
+export const AI_BYOK_PRESETS = ['gemini', 'groq', 'openrouter', 'custom'] as const;
+export type AiByokPreset = (typeof AI_BYOK_PRESETS)[number];
+
+export interface AiByokPresetMeta {
+  label: string;
+  baseUrl: string;
+  defaultModel: string;
+  suggestedModels: readonly string[];
+  docsUrl: string;
+}
+
+export const AI_BYOK_PRESET_META: Record<AiByokPreset, AiByokPresetMeta> = {
+  gemini: {
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-4-hydrogen',
+    suggestedModels: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    docsUrl: 'https://aistudio.google.com/apikey',
+  },
+  groq: {
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+    suggestedModels: ['llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'openai/gpt-oss-20b'],
+    docsUrl: 'https://console.groq.com/keys',
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'google/gemini-2.5-flash',
+    suggestedModels: [
+      'google/gemini-2.5-flash',
+      'qwen/qwen3-32b',
+      'deepseek/deepseek-chat-v3-0324',
+    ],
+    docsUrl: 'https://openrouter.ai/keys',
+  },
+  custom: {
+    label: 'Custom OpenAI-Compatible',
+    baseUrl: '',
+    defaultModel: '',
+    suggestedModels: [],
+    docsUrl: '',
+  },
+};

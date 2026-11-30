@@ -1,8 +1,8 @@
 {
   "apps/web/drizzle.config.ts": {
-    "mtime": 1795942415.341198,
-    "seen": 1795961976.937545,
-    "ast_hash": "b072e0bf4ae2b1a2506922ab877c42c5",
+    "mtime": 1796010192.0209832,
+    "seen": 1796010216.907554,
+    "ast_hash": "18c13667ae45993a165dfffc7793375b",
     "semantic_hash": ""
   },
   "apps/web/eslint.config.mjs": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/app/(workspace)/settings/page.tsx": {
-    "mtime": 1796006369.0706017,
-    "seen": 1796006400.8674188,
-    "ast_hash": "90b7ee8f4a6f7ea40922e7c03d49246a",
+    "mtime": 1796013379.8425407,
+    "seen": 1796013435.9301956,
+    "ast_hash": "218a3d03661513a7ca66d06782a45bf7",
     "semantic_hash": ""
   },
   "apps/web/src/app/(workspace)/today/page.tsx": {
@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/app/api/v1/ai/chat/route.ts": {
-    "mtime": 1796001998.7879174,
-    "seen": 1796002079.3545887,
-    "ast_hash": "ebcda5816ef8b39996fe9c22c2cabf0b",
+    "mtime": 1796016734.8636522,
+    "seen": 1796016760.160189,
+    "ast_hash": "af489de8473cace24042afc077bdfac4",
     "semantic_hash": ""
   },
   "apps/web/src/app/api/v1/ai/feedback/route.ts": {
@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/app/api/v1/ai/health/route.ts": {
-    "mtime": 1795944532.789423,
-    "seen": 1795961976.937567,
-    "ast_hash": "a1a1f97df975fbc609d5f892d0622ce9",
+    "mtime": 1796013280.7805703,
+    "seen": 1796013435.930302,
+    "ast_hash": "73a4c8c0d126ae3fb36b6d15ca903d81",
     "semantic_hash": ""
   },
   "apps/web/src/app/api/v1/api-keys/[id]/route.ts": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/components/ai-drawer.tsx": {
-    "mtime": 1796006330.0490386,
-    "seen": 1796006400.8674674,
-    "ast_hash": "ed7c2eeee8cef691770cfe292249b11d",
+    "mtime": 1796017218.720092,
+    "seen": 1796017233.218472,
+    "ast_hash": "802e44e3c75de5da83e64030a4dbbebc",
     "semantic_hash": ""
   },
   "apps/web/src/components/app-shell.tsx": {
@@ -432,21 +432,21 @@
     "semantic_hash": ""
   },
   "apps/web/src/db/index.ts": {
-    "mtime": 1795942447.398095,
-    "seen": 1795961976.9376156,
-    "ast_hash": "5eac40dfd42f669e0864638f39347e9d",
+    "mtime": 1796010191.0479906,
+    "seen": 1796010216.9076471,
+    "ast_hash": "2879fbf0e2239800d9e90b55bb019760",
     "semantic_hash": ""
   },
   "apps/web/src/db/schema.ts": {
-    "mtime": 1795942441.247116,
-    "seen": 1795961976.9376163,
-    "ast_hash": "100eac63360d32b9beb41182c13e362a",
+    "mtime": 1796016673.5182586,
+    "seen": 1796016760.1633835,
+    "ast_hash": "e94c0f00534d1c30f0924fa1f99cc5e2",
     "semantic_hash": ""
   },
   "apps/web/src/lib/ai/llm-client.ts": {
-    "mtime": 1795944498.3735065,
-    "seen": 1795961976.9376173,
-    "ast_hash": "74afba75aebe789f76d7140b00cf1d8e",
+    "mtime": 1796017220.2250783,
+    "seen": 1796017233.2191374,
+    "ast_hash": "b7a46f1e243845ca677849dbbb4ec618",
     "semantic_hash": ""
   },
   "apps/web/src/lib/ai/prompts.ts": {
@@ -612,9 +612,9 @@
     "semantic_hash": ""
   },
   "packages/shared/src/constants.ts": {
-    "mtime": 1796005030.5163438,
-    "seen": 1796005392.5338936,
-    "ast_hash": "b5d20b1683afeba43ec917dc4f615df5",
+    "mtime": 1796016670.654287,
+    "seen": 1796016760.164524,
+    "ast_hash": "1738a3cc48a0be4a30c8b3238284bcc5",
     "semantic_hash": ""
   },
   "packages/shared/src/index.ts": {
@@ -624,15 +624,15 @@
     "semantic_hash": ""
   },
   "packages/shared/src/schemas.ts": {
-    "mtime": 1796003299.7330348,
-    "seen": 1796003379.2573037,
-    "ast_hash": "ee1d88f6f5553da5eba8bf47baf1b407",
+    "mtime": 1796013165.0041475,
+    "seen": 1796013435.9348907,
+    "ast_hash": "ea7ae2e92f99648ab9aa64a2971890cf",
     "semantic_hash": ""
   },
   "packages/shared/src/types.ts": {
-    "mtime": 1796001768.644033,
-    "seen": 1796002079.3547354,
-    "ast_hash": "4a881a65d803d443358003fb17994455",
+    "mtime": 1796016672.0272734,
+    "seen": 1796016760.1645947,
+    "ast_hash": "bf203a30769653f3114cab3868da616e",
     "semantic_hash": ""
   },
   "packages/shared/tsconfig.json": {
@@ -674,7 +674,7 @@
   "apps/web/src/db/rls.sql": {
     "mtime": 1795942448.280092,
     "seen": 1796001226.4362144,
-    "ast_hash": "f198ac9b49c57edd3b9a44e1899025c5",
+    "ast_hash": "",
     "semantic_hash": ""
   },
   "scripts/seed-dev.sql": {
@@ -714,9 +714,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/lib/i18n/messages.ts": {
-    "mtime": 1796006210.2013505,
-    "seen": 1796006400.8675005,
-    "ast_hash": "18b82a5956c622463b8c0fb0ec82a8aa",
+    "mtime": 1796016676.4232297,
+    "seen": 1796016760.163913,
+    "ast_hash": "943becfa60a099a18182d1818d02952a",
     "semantic_hash": ""
   },
   "apps/web/src/components/command-palette.tsx": {
@@ -741,6 +741,42 @@
     "mtime": 1796006200.2040431,
     "seen": 1796006400.8675015,
     "ast_hash": "ec3cd53dfc1aeaa7eaeff8d567d015d8",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/chat-markdown.tsx": {
+    "mtime": 1796008057.3803053,
+    "seen": 1796008097.850952,
+    "ast_hash": "cc5cca74caffde40c913ca48898f8216",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/api/v1/ai/settings/route.ts": {
+    "mtime": 1796013279.0776453,
+    "seen": 1796013435.9303038,
+    "ast_hash": "f2784dcfb28f55f0351ffe5fd8e87247",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/api/v1/ai/settings/test/route.ts": {
+    "mtime": 1796013279.920608,
+    "seen": 1796013435.930305,
+    "ast_hash": "2fc6e28166b8d01610a4a6bf2c577cff",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/ai-byok-settings.tsx": {
+    "mtime": 1796013341.1750412,
+    "seen": 1796013435.9326172,
+    "ast_hash": "221d47bcc0530264e47b739e5c916921",
+    "semantic_hash": ""
+  },
+  "apps/web/src/lib/ai/crypto.ts": {
+    "mtime": 1796013200.9356246,
+    "seen": 1796013435.9332883,
+    "ast_hash": "0a853ffcd40e6d538de55bcebc59bd25",
+    "semantic_hash": ""
+  },
+  "apps/web/src/lib/ai/user-settings.ts": {
+    "mtime": 1796013201.974253,
+    "seen": 1796013435.933458,
+    "ast_hash": "f451f041bce4bb4617fa43f1d4814f22",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

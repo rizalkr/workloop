@@ -1,6 +1,13 @@
 import 'server-only';
 
-import type { AiChatMessageRole, AiHealthDto, AiToolCall } from '@workloop/shared';
+import type {
+  AiByokPreset,
+  AiChatMessageRole,
+  AiConnectionTestResultDto,
+  AiHealthDto,
+  AiProviderSource,
+  AiToolCall,
+} from '@workloop/shared';
 import { WORKLOOP_TOOL_SCHEMAS } from './prompts';
 import {
   createToolCallSuppressionFilter,
@@ -11,10 +18,22 @@ import {
 
 export type LLMProviderType = 'openai-compatible' | 'custom-fastapi';
 
+export interface ResolvedLlmConfig {
+  source: AiProviderSource;
+  provider: LLMProviderType;
+  providerLabel: string;
+  preset?: AiByokPreset;
+  baseUrl: string;
+  apiKey: string;
+  modelName: string;
+  skipHealthProbe: boolean;
+}
+
 export interface LlmWireMessage {
   role: AiChatMessageRole;
   content: string;
   name?: string;
+  tool_call_id?: string;
   tool_calls?: AiToolCall[];
 }
 
@@ -49,25 +68,80 @@ export function shouldSkipLLMHealthProbe(): boolean {
   return raw === '1' || raw === 'true' || raw === 'yes';
 }
 
-function buildLLMHeaders(): Record<string, string> {
+export function getServerDefaultLlmConfig(): ResolvedLlmConfig | null {
+  const baseUrl = getLLMServiceUrl();
+  if (!baseUrl) {
+    return null;
+  }
+  return {
+    source: 'server',
+    provider: getLLMProvider(),
+    providerLabel: 'Workloop Server',
+    baseUrl,
+    apiKey: getLLMApiKey(),
+    modelName: getLLMModelName(),
+    skipHealthProbe: shouldSkipLLMHealthProbe(),
+  };
+}
+
+/**
+ * Resolves OpenAI-compatible `/chat/completions` and `/models` endpoints across root URLs,
+ * `/v1`, `/api/v1`, `/openai/v1`, and Gemini's `/v1beta/openai` base paths.
+ */
+export function resolveOpenAICompatibleEndpoint(
+  baseUrl: string,
+  path: 'chat/completions' | 'models',
+): string {
+  const clean = baseUrl.trim().replace(/\/+$/, '');
+  if (!clean) {
+    return `/${path}`;
+  }
+
+  if (clean.endsWith('/chat/completions')) {
+    return path === 'chat/completions'
+      ? clean
+      : `${clean.slice(0, -'/chat/completions'.length)}/models`;
+  }
+
+  const versionedOrOpenAiBase = /\/(?:v\d+[a-z0-9]*(?:\/openai)?|openai)$/i;
+  if (versionedOrOpenAiBase.test(clean)) {
+    return `${clean}/${path}`;
+  }
+
+  return `${clean}/v1/${path}`;
+}
+
+function buildLLMHeaders(
+  config?: Pick<ResolvedLlmConfig, 'provider' | 'apiKey'> | null,
+): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'text/event-stream, application/json',
   };
-  const apiKey = getLLMApiKey();
+  const apiKey = (config?.apiKey ?? getLLMApiKey()).trim();
+  const provider = config?.provider ?? getLLMProvider();
   if (apiKey) {
-    headers['X-API-Key'] = apiKey;
     headers.Authorization = `Bearer ${apiKey}`;
+    if (provider === 'custom-fastapi') {
+      headers['X-API-Key'] = apiKey;
+    }
   }
   return headers;
 }
 
-export async function checkLLMHealth(): Promise<AiHealthDto> {
-  const baseUrl = getLLMServiceUrl();
-  const provider = getLLMProvider();
-  const targetModel = getLLMModelName();
+export interface CheckLLMHealthOptions {
+  config?: ResolvedLlmConfig | null;
+  forceProbe?: boolean;
+  meta?: Partial<AiHealthDto>;
+}
 
-  if (!baseUrl) {
+export async function checkLLMHealth(options?: CheckLLMHealthOptions): Promise<AiHealthDto> {
+  const config =
+    options && 'config' in options ? (options.config ?? null) : getServerDefaultLlmConfig();
+  const meta = options?.meta ?? {};
+  const provider = config?.provider ?? getLLMProvider();
+
+  if (!config || !config.baseUrl) {
     return {
       status: 'unconfigured',
       provider,
@@ -77,31 +151,37 @@ export async function checkLLMHealth(): Promise<AiHealthDto> {
       device: null,
       dtype: null,
       latencyMs: null,
+      source: config?.source ?? 'server',
+      ...meta,
     };
   }
 
-  if (shouldSkipLLMHealthProbe()) {
+  const baseUrl = config.baseUrl;
+  const targetModel = config.modelName;
+
+  if (config.skipHealthProbe && !options?.forceProbe) {
     return {
       status: 'standby',
       provider,
       model: targetModel,
-      adapter: targetModel,
+      adapter: config.source === 'byok' ? config.providerLabel : targetModel,
       availableAdapters: [targetModel],
-      device: 'serverless',
+      device: config.source === 'byok' ? (config.preset ?? 'byok') : 'serverless',
       dtype: null,
       latencyMs: 0,
+      source: config.source,
+      ...meta,
     };
   }
 
-  const headers = buildLLMHeaders();
+  const headers = buildLLMHeaders(config);
   const started = Date.now();
 
   try {
     if (provider === 'openai-compatible') {
-      const normalizedBase = baseUrl.replace(/\/v1$/, '');
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000);
-      const response = await fetch(`${normalizedBase}/v1/models`, {
+      const response = await fetch(resolveOpenAICompatibleEndpoint(baseUrl, 'models'), {
         method: 'GET',
         headers: { ...headers, Accept: 'application/json' },
         signal: controller.signal,
@@ -117,19 +197,25 @@ export async function checkLLMHealth(): Promise<AiHealthDto> {
         const availableAdapters = (data.data ?? [])
           .map((item) => item.id)
           .filter((id): id is string => typeof id === 'string' && id.length > 0);
-        const matchedAdapter = availableAdapters.includes(targetModel)
-          ? targetModel
-          : (availableAdapters[0] ?? targetModel);
+        const matchedAdapter =
+          config.source === 'byok'
+            ? config.providerLabel
+            : availableAdapters.includes(targetModel)
+              ? targetModel
+              : (availableAdapters[0] ?? targetModel);
 
         return {
           status: 'online',
           provider,
-          model: matchedAdapter,
+          model: targetModel,
           adapter: matchedAdapter,
-          availableAdapters,
-          device: 'vllm-openai',
+          availableAdapters:
+            config.source === 'byok' ? [targetModel] : availableAdapters,
+          device: config.source === 'byok' ? (config.preset ?? 'byok') : 'vllm-openai',
           dtype: null,
           latencyMs,
+          source: config.source,
+          ...meta,
         };
       }
     }
@@ -155,6 +241,8 @@ export async function checkLLMHealth(): Promise<AiHealthDto> {
         device: null,
         dtype: null,
         latencyMs,
+        source: config.source,
+        ...meta,
       };
     }
 
@@ -188,6 +276,8 @@ export async function checkLLMHealth(): Promise<AiHealthDto> {
       device: data.device ?? null,
       dtype: data.dtype ?? null,
       latencyMs,
+      source: config.source,
+      ...meta,
     };
   } catch {
     return {
@@ -199,21 +289,188 @@ export async function checkLLMHealth(): Promise<AiHealthDto> {
       device: null,
       dtype: null,
       latencyMs: Date.now() - started,
+      source: config.source,
+      ...meta,
     };
   }
 }
 
-function formatOpenAICompatibleMessages(
+export function isGoogleGeminiEndpoint(
+  config: Pick<ResolvedLlmConfig, 'preset' | 'baseUrl'>,
+): boolean {
+  if (config.preset === 'gemini') {
+    return true;
+  }
+  try {
+    const parsed = new URL(config.baseUrl.trim());
+    return parsed.hostname.toLowerCase() === 'generativelanguage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
+async function extractSafeErrorDetail(res: Response): Promise<string | null> {
+  const raw = await res.text().catch(() => '');
+  if (!raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: { message?: unknown } | string;
+      message?: unknown;
+    };
+    const candidate =
+      typeof parsed.error === 'string'
+        ? parsed.error
+        : parsed.error && typeof parsed.error === 'object' && typeof parsed.error.message === 'string'
+          ? parsed.error.message
+          : typeof parsed.message === 'string'
+            ? parsed.message
+            : raw;
+    return candidate.replace(/\s+/g, ' ').trim().slice(0, 160) || null;
+  } catch {
+    return raw.replace(/\s+/g, ' ').trim().slice(0, 160) || null;
+  }
+}
+
+/**
+ * Tests connectivity and API key authentication against an OpenAI-compatible provider
+ * without ever including credentials in returned messages.
+ */
+export async function testLlmConnection(
+  config: ResolvedLlmConfig,
+): Promise<AiConnectionTestResultDto> {
+  const started = Date.now();
+  const headers = buildLLMHeaders(config);
+
+  const runFetch = async (url: string, init: RequestInit): Promise<Response> => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
+  try {
+    const modelsRes = await runFetch(resolveOpenAICompatibleEndpoint(config.baseUrl, 'models'), {
+      method: 'GET',
+      headers: { ...headers, Accept: 'application/json' },
+    });
+
+    let shouldProbeCompletions = modelsRes.status === 404 || modelsRes.status === 405;
+
+    if (modelsRes.ok) {
+      const modelsPayload = (await modelsRes.json().catch(() => null)) as {
+        data?: Array<{ id?: string }>;
+      } | null;
+      const catalog = Array.isArray(modelsPayload?.data) ? modelsPayload.data : [];
+      if (catalog.length === 0) {
+        return {
+          ok: true,
+          latencyMs: Date.now() - started,
+          model: config.modelName,
+          message: 'Connected successfully',
+        };
+      }
+      const hasModel = catalog.some(
+        (item) => item.id === config.modelName || item.id === `models/${config.modelName}`,
+      );
+      if (hasModel) {
+        return {
+          ok: true,
+          latencyMs: Date.now() - started,
+          model: config.modelName,
+          message: 'Connected successfully',
+        };
+      }
+      shouldProbeCompletions = true;
+    }
+
+    if (modelsRes.status === 401 || modelsRes.status === 403) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - started,
+        model: config.modelName,
+        message: 'Authentication failed (invalid API key)',
+      };
+    }
+
+    if (shouldProbeCompletions) {
+      const chatRes = await runFetch(
+        resolveOpenAICompatibleEndpoint(config.baseUrl, 'chat/completions'),
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: config.modelName,
+            messages: [{ role: 'user', content: 'Reply OK' }],
+            max_tokens: 16,
+            stream: false,
+          }),
+        },
+      );
+
+      if (chatRes.ok) {
+        return {
+          ok: true,
+          latencyMs: Date.now() - started,
+          model: config.modelName,
+          message: 'Connected successfully',
+        };
+      }
+      if (chatRes.status === 401 || chatRes.status === 403) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - started,
+          model: config.modelName,
+          message: 'Authentication failed (invalid API key)',
+        };
+      }
+      const detail = await extractSafeErrorDetail(chatRes);
+      return {
+        ok: false,
+        latencyMs: Date.now() - started,
+        model: config.modelName,
+        message: detail
+          ? `Connection failed (${chatRes.status}): ${detail}`
+          : `Connection failed (${chatRes.status})`,
+      };
+    }
+
+    const detail = await extractSafeErrorDetail(modelsRes);
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      model: config.modelName,
+      message: detail
+        ? `Connection failed (${modelsRes.status}): ${detail}`
+        : `Connection failed (${modelsRes.status})`,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      model: config.modelName,
+      message: isAbort
+        ? 'Connection timed out (10s)'
+        : 'Unable to reach provider endpoint',
+    };
+  }
+}
+
+export function formatOpenAICompatibleMessages(
   messages: LlmWireMessage[],
 ): Array<Record<string, unknown>> {
   const formatted: Array<Record<string, unknown>> = [];
-  let lastToolCallId = 'call_1';
+  const pendingToolCallIds: string[] = [];
 
   for (const msg of messages) {
     if (msg.role === 'assistant' && msg.tool_calls && msg.tool_calls.length > 0) {
+      pendingToolCallIds.length = 0;
       const normalizedToolCalls = msg.tool_calls.map((tc, idx) => {
         const callId = tc.id || `call_${idx + 1}`;
-        lastToolCallId = callId;
+        pendingToolCallIds.push(callId);
         const args = tc.function.arguments;
         return {
           id: callId,
@@ -222,6 +479,9 @@ function formatOpenAICompatibleMessages(
             name: tc.function.name,
             arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}),
           },
+          ...(tc.extra_content && typeof tc.extra_content === 'object'
+            ? { extra_content: tc.extra_content }
+            : {}),
         };
       });
       formatted.push({
@@ -230,10 +490,11 @@ function formatOpenAICompatibleMessages(
         tool_calls: normalizedToolCalls,
       });
     } else if (msg.role === 'tool') {
+      const callId = msg.tool_call_id || pendingToolCallIds.shift() || 'call_1';
       formatted.push({
         role: 'tool',
         name: msg.name,
-        tool_call_id: lastToolCallId,
+        tool_call_id: callId,
         content: msg.content,
       });
     } else {
@@ -288,34 +549,86 @@ function formatQwenFastApiMessages(messages: LlmWireMessage[]): Array<Record<str
   });
 }
 
+function createAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function* streamOpenAICompatibleChat(
-  baseUrl: string,
+  config: ResolvedLlmConfig,
   messages: LlmWireMessage[],
   options: { maxNewTokens?: number; temperature?: number; signal?: AbortSignal },
 ): AsyncGenerator<RemoteLLMEvent, void, unknown> {
-  const endpoint = baseUrl.endsWith('/v1')
-    ? `${baseUrl}/chat/completions`
-    : `${baseUrl}/v1/chat/completions`;
+  const endpoint = resolveOpenAICompatibleEndpoint(config.baseUrl, 'chat/completions');
+  const isGemini = isGoogleGeminiEndpoint(config);
+  const requestBody: Record<string, unknown> = {
+    model: config.modelName,
+    messages: formatOpenAICompatibleMessages(messages),
+    tools: WORKLOOP_TOOL_SCHEMAS,
+    tool_choice: 'auto',
+    stream: true,
+    max_tokens: isGemini
+      ? Math.max(options.maxNewTokens ?? 768, 2048)
+      : (options.maxNewTokens ?? 768),
+  };
+  // Gemini 3.6+/4 deprecates temperature and supports reasoning_effort to bound thinking tokens.
+  if (isGemini) {
+    requestBody.reasoning_effort = 'low';
+  } else {
+    requestBody.temperature = options.temperature ?? 0.0;
+  }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: buildLLMHeaders(),
-    body: JSON.stringify({
-      model: getLLMModelName(),
-      messages: formatOpenAICompatibleMessages(messages),
-      tools: WORKLOOP_TOOL_SCHEMAS,
-      tool_choice: 'auto',
-      stream: true,
-      max_tokens: options.maxNewTokens ?? 768,
-      temperature: options.temperature ?? 0.0,
-    }),
-    signal: options.signal,
-    cache: 'no-store',
-  });
+  const headers = buildLLMHeaders(config);
+  const bodyJson = JSON.stringify(requestBody);
+  const retryDelaysMs = [1000, 2500];
+  let response: Response | null = null;
+
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: bodyJson,
+      signal: options.signal,
+      cache: 'no-store',
+    });
+
+    if (response.status !== 503 || attempt === retryDelaysMs.length) {
+      break;
+    }
+
+    await response.body?.cancel().catch(() => {});
+    await waitWithAbort(retryDelaysMs[attempt], options.signal);
+  }
+
+  if (!response) {
+    throw new Error('OpenAI-compatible LLM request failed without a response');
+  }
 
   if (!response.ok) {
-    const detailText = await response.text().catch(() => '');
-    throw new Error(`OpenAI-compatible LLM error (${response.status}): ${detailText.slice(0, 300)}`);
+    const detailText = await extractSafeErrorDetail(response);
+    throw new Error(
+      detailText
+        ? `OpenAI-compatible LLM error (${response.status}): ${detailText}`
+        : `OpenAI-compatible LLM error (${response.status})`,
+    );
   }
 
   if (!response.body) {
@@ -330,7 +643,12 @@ async function* streamOpenAICompatibleChat(
 
   const toolCallAccumulators = new Map<
     number,
-    { id: string; name: string; argumentsText: string }
+    {
+      id: string;
+      name: string;
+      argumentsText: string;
+      extraContent?: Record<string, unknown>;
+    }
   >();
 
   try {
@@ -357,6 +675,7 @@ async function* streamOpenAICompatibleChat(
                 index?: number;
                 id?: string;
                 function?: { name?: string; arguments?: string };
+                extra_content?: Record<string, unknown>;
               }>;
             };
             finish_reason?: string | null;
@@ -389,6 +708,9 @@ async function* streamOpenAICompatibleChat(
             if (tcDelta.function?.name) existing.name += tcDelta.function.name;
             if (tcDelta.function?.arguments) {
               existing.argumentsText += tcDelta.function.arguments;
+            }
+            if (tcDelta.extra_content && typeof tcDelta.extra_content === 'object') {
+              existing.extraContent = tcDelta.extra_content;
             }
             toolCallAccumulators.set(idx, existing);
           }
@@ -431,6 +753,7 @@ async function* streamOpenAICompatibleChat(
           name: acc.name.trim(),
           arguments: parsedArgs,
         },
+        ...(acc.extraContent ? { extra_content: acc.extraContent } : {}),
       });
     }
 
@@ -468,25 +791,29 @@ async function* streamOpenAICompatibleChat(
 
 export async function* streamLLMChat(
   messages: LlmWireMessage[],
-  options: { maxNewTokens?: number; temperature?: number; signal?: AbortSignal } = {},
+  options: {
+    maxNewTokens?: number;
+    temperature?: number;
+    signal?: AbortSignal;
+    config?: ResolvedLlmConfig;
+  } = {},
 ): AsyncGenerator<RemoteLLMEvent, void, unknown> {
-  const baseUrl = getLLMServiceUrl();
-  if (!baseUrl) {
+  const resolvedConfig = options.config ?? getServerDefaultLlmConfig();
+  if (!resolvedConfig || !resolvedConfig.baseUrl) {
     throw new Error('LLM_SERVICE_URL is not configured');
   }
 
-  if (getLLMProvider() === 'openai-compatible') {
-    yield* streamOpenAICompatibleChat(baseUrl, messages, options);
+  if (resolvedConfig.provider === 'openai-compatible') {
+    yield* streamOpenAICompatibleChat(resolvedConfig, messages, options);
     return;
   }
 
-  const modelName = getLLMModelName();
-  const response = await fetch(`${baseUrl}/chat`, {
+  const response = await fetch(`${resolvedConfig.baseUrl}/chat`, {
     method: 'POST',
-    headers: buildLLMHeaders(),
+    headers: buildLLMHeaders(resolvedConfig),
     body: JSON.stringify({
-      adapter: modelName,
-      model: modelName,
+      adapter: resolvedConfig.modelName,
+      model: resolvedConfig.modelName,
       messages: formatQwenFastApiMessages(messages),
       tools: WORKLOOP_TOOL_SCHEMAS,
       stream: true,

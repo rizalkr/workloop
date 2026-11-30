@@ -23,7 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AiByokSettings } from '@/components/ai-byok-settings';
 import { ESCAPE_PRIORITY, useEscapeLayer, useKeyboard } from '@/components/keyboard-provider';
 import { useLocale } from '@/components/locale-provider';
 import { useTheme, type ThemeMode } from '@/components/theme-provider';
@@ -105,20 +106,20 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [aiHealth, setAiHealth] = useState<AiHealthDto | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const refreshAiHealth = useCallback(() => {
     fetch('/api/v1/ai/health', { cache: 'no-store' })
       .then((res) => res.json())
       .then((json) => {
-        if (!cancelled && json?.ok) {
+        if (json?.ok) {
           setAiHealth(json.data as AiHealthDto);
         }
       })
       .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    refreshAiHealth();
+  }, [refreshAiHealth]);
 
   function toggleScope(scope: ApiKeyScope) {
     setKeyScopes((prev) =>
@@ -831,6 +832,8 @@ export default function SettingsPage() {
               </div>
             )}
           </section>
+
+          <AiByokSettings onSettingsChange={refreshAiHealth} />
 
           <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
             <h2 className="text-sm font-semibold text-[var(--wl-text)]">{t.settings.r2Title}</h2>

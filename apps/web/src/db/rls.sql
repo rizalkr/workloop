@@ -20,7 +20,8 @@ DECLARE
     'api_keys',
     'ai_conversations',
     'ai_messages',
-    'ai_feedback'
+    'ai_feedback',
+    'user_ai_settings'
   ];
 BEGIN
   FOREACH tbl IN ARRAY owner_tables LOOP

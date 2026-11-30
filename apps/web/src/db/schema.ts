@@ -348,3 +348,15 @@ export const aiFeedback = pgTable(
   },
   (t) => [index('ai_feedback_owner_idx').on(t.ownerId, t.createdAt)],
 );
+
+export const userAiSettings = pgTable('user_ai_settings', {
+  ownerId: uuid('owner_id').primaryKey(),
+  activeSource: text('active_source').notNull().default('server'),
+  providerPreset: text('provider_preset').notNull().default('gemini'),
+  baseUrl: text('base_url'),
+  modelName: text('model_name').notNull().default('gemini-4-hydrogen'),
+  apiKeyEncrypted: text('api_key_encrypted'),
+  apiKeyHint: text('api_key_hint'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});

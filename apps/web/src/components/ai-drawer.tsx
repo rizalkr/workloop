@@ -1,28 +1,35 @@
 'use client';
 
-import type {
-  AiChatDonePayload,
-  AiDraftCardDto,
-  AiFeedbackRating,
-  AiHealthDto,
-  AiReadCitationDto,
+import {
+  AI_BYOK_PRESET_META,
+  type AiChatDonePayload,
+  type AiDraftCardDto,
+  type AiFeedbackRating,
+  type AiHealthDto,
+  type AiProviderSource,
+  type AiReadCitationDto,
 } from '@workloop/shared';
 import {
   AlertTriangle,
+  Cpu,
   Database,
   RefreshCw,
   RotateCcw,
   Send,
+  Settings2,
   Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
   X,
+  Zap,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { parseSSEFrames } from '@/lib/ai/stream-utils';
 import { cn } from '@/lib/cn';
 import { AiDraftCardList } from './ai-draft-cards';
+import { ChatMarkdown } from './chat-markdown';
 import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
@@ -51,6 +58,7 @@ export function AiDrawer() {
   } = useWorkspace();
 
   const [health, setHealth] = useState<AiHealthDto | null>(null);
+  const [selectedSource, setSelectedSource] = useState<AiProviderSource | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DrawerMessage[]>([]);
@@ -65,35 +73,52 @@ export function AiDrawer() {
 
   useEscapeLayer('ai-drawer', isAiDrawerOpen, ESCAPE_PRIORITY.AI_DRAWER, closeAiDrawer);
 
-  const fetchHealth = useCallback(async () => {
-    setHealthLoading(true);
-    try {
-      const res = await fetch('/api/v1/ai/health', { cache: 'no-store' });
-      const json = await res.json();
-      if (json?.ok) {
-        setHealth(json.data as AiHealthDto);
+  const fetchHealth = useCallback(
+    async (sourceOverride?: AiProviderSource | null, probe = false) => {
+      setHealthLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (sourceOverride) {
+          params.set('source', sourceOverride);
+        }
+        if (probe) {
+          params.set('probe', '1');
+        }
+        const qs = params.toString();
+        const res = await fetch(`/api/v1/ai/health${qs ? `?${qs}` : ''}`, {
+          cache: 'no-store',
+        });
+        const json = await res.json();
+        if (json?.ok) {
+          const nextHealth = json.data as AiHealthDto;
+          setHealth(nextHealth);
+          if (!sourceOverride && nextHealth.activeSource) {
+            setSelectedSource((prev) => prev ?? nextHealth.activeSource ?? 'server');
+          }
+        }
+      } catch {
+        setHealth({
+          status: 'offline',
+          provider: 'openai-compatible',
+          model: null,
+          adapter: null,
+          availableAdapters: [],
+          device: null,
+          dtype: null,
+          latencyMs: null,
+        });
+      } finally {
+        setHealthLoading(false);
       }
-    } catch {
-      setHealth({
-        status: 'offline',
-        provider: 'openai-compatible',
-        model: null,
-        adapter: null,
-        availableAdapters: [],
-        device: null,
-        dtype: null,
-        latencyMs: null,
-      });
-    } finally {
-      setHealthLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (isAiDrawerOpen) {
-      void fetchHealth();
+      void fetchHealth(selectedSource, false);
     }
-  }, [isAiDrawerOpen, fetchHealth]);
+  }, [isAiDrawerOpen, selectedSource, fetchHealth]);
 
   useEffect(() => {
     if (isAiDrawerOpen && aiDraftPrompt) {
@@ -137,8 +162,13 @@ export function AiDrawer() {
     const userLocalId = crypto.randomUUID();
     const assistantLocalId = crypto.randomUUID();
 
+    const sanitizedPrior = messages
+      .filter((m) => m.content.trim().length > 0)
+      .slice(-29)
+      .map((m) => ({ role: m.role, content: m.content.trim() }));
+
     const historyForApi = [
-      ...messages.map((m) => ({ role: m.role, content: m.content })),
+      ...sanitizedPrior,
       { role: 'user' as const, content: trimmed },
     ];
 
@@ -177,6 +207,7 @@ export function AiDrawer() {
           conversationId,
           messages: historyForApi,
           stream: true,
+          source: selectedSource ?? undefined,
         }),
         signal: controller.signal,
       });
@@ -275,6 +306,15 @@ export function AiDrawer() {
         setError(msg);
       }
     } finally {
+      setMessages((prev) =>
+        prev.filter(
+          (m) =>
+            m.localId !== assistantLocalId ||
+            m.content.trim().length > 0 ||
+            m.draftCards.length > 0 ||
+            m.citations.length > 0,
+        ),
+      );
       setStreaming(false);
       setStatusLabel(null);
       abortRef.current = null;
@@ -386,9 +426,18 @@ export function AiDrawer() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <Link
+              href="/settings"
+              onClick={closeAiDrawer}
+              aria-label={t.ai.openAiSettingsAria}
+              title={t.ai.openAiSettingsAria}
+              className="rounded-lg border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              <Settings2 className="size-3.5" />
+            </Link>
             <button
               type="button"
-              onClick={() => void fetchHealth()}
+              onClick={() => void fetchHealth(selectedSource, true)}
               aria-label={t.ai.refreshAria}
               className="rounded-lg border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
@@ -414,6 +463,57 @@ export function AiDrawer() {
             </button>
           </div>
         </div>
+
+        {health?.byokConfigured && (
+          <div
+            role="group"
+            aria-label={t.ai.engineSwitcherAria}
+            className="flex flex-wrap items-center gap-1.5 border-b border-[var(--wl-border)] bg-[var(--wl-bg)] px-4 py-2"
+          >
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() => {
+                setSelectedSource('byok');
+                void fetchHealth('byok', false);
+              }}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50',
+                (selectedSource ?? health.activeSource ?? 'server') === 'byok'
+                  ? 'border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200'
+                  : 'border-[var(--wl-border)] bg-[var(--wl-surface)] text-[var(--wl-muted)] hover:text-[var(--wl-text)]',
+              )}
+            >
+              <Zap className="size-3 text-indigo-500" />
+              <span className="mono-num truncate max-w-[240px]">
+                {health.byokPreset
+                  ? AI_BYOK_PRESET_META[health.byokPreset].label
+                  : t.ai.engineFastByok}
+                {health.byokModel ? ` · ${health.byokModel}` : ''}
+              </span>
+            </button>
+
+            {health.serverConfigured && (
+              <button
+                type="button"
+                disabled={streaming}
+                onClick={() => {
+                  setSelectedSource('server');
+                  void fetchHealth('server', false);
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50',
+                  (selectedSource ?? health.activeSource ?? 'server') === 'server'
+                    ? 'border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200'
+                    : 'border-[var(--wl-border)] bg-[var(--wl-surface)] text-[var(--wl-muted)] hover:text-[var(--wl-text)]',
+                )}
+              >
+                <Cpu className="size-3 text-indigo-500" />
+                <span>{t.ai.engineWorkloopLora}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {isOffline && (
           <div className="flex items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
@@ -454,40 +554,47 @@ export function AiDrawer() {
               </div>
             </div>
           ) : (
-            messages.map((msg) => (
-              <div
-                key={msg.localId}
-                className={cn('flex flex-col', msg.role === 'user' ? 'items-end' : 'items-start')}
-              >
+            messages.map((msg, msgIdx) => {
+              const isActiveStreaming =
+                streaming && msg.role === 'assistant' && msgIdx === messages.length - 1;
+              return (
                 <div
-                  className={cn(
-                    'max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed',
-                    msg.role === 'user'
-                      ? 'bg-indigo-600 text-white'
-                      : 'border border-[var(--wl-border)] bg-[var(--wl-bg)] text-[var(--wl-text)]',
-                  )}
+                  key={msg.localId}
+                  className={cn('flex flex-col', msg.role === 'user' ? 'items-end' : 'items-start')}
                 >
-                  {msg.citations.length > 0 && (
-                    <div className="mb-2 flex flex-wrap gap-1.5">
-                      {msg.citations.map((cit, idx) => (
-                        <span
-                          key={`${cit.tool}-${idx}`}
-                          className="mono-num inline-flex items-center gap-1 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1.5 py-0.5 text-[10px] text-[var(--wl-muted)]"
-                        >
-                          <Database className="size-2.5 text-indigo-500" />
-                          {cit.summary}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <div
+                    className={cn(
+                      'max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed',
+                      msg.role === 'user'
+                        ? 'bg-indigo-600 text-white'
+                        : 'border border-[var(--wl-border)] bg-[var(--wl-bg)] text-[var(--wl-text)]',
+                    )}
+                  >
+                    {msg.citations.length > 0 && (
+                      <div className="mb-2 flex flex-wrap gap-1.5">
+                        {msg.citations.map((cit, idx) => (
+                          <span
+                            key={`${cit.tool}-${idx}`}
+                            className="mono-num inline-flex items-center gap-1 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1.5 py-0.5 text-[10px] text-[var(--wl-muted)]"
+                          >
+                            <Database className="size-2.5 text-indigo-500" />
+                            {cit.summary}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
-                  {msg.content ? (
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  ) : (
-                    msg.role === 'assistant' &&
-                    streaming && <span className="text-[var(--wl-muted)]">{t.ai.thinking}</span>
-                  )}
-                </div>
+                    {msg.content ? (
+                      msg.role === 'assistant' ? (
+                        <ChatMarkdown content={msg.content} isStreaming={isActiveStreaming} />
+                      ) : (
+                        <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                      )
+                    ) : (
+                      msg.role === 'assistant' &&
+                      streaming && <span className="text-[var(--wl-muted)]">{t.ai.thinking}</span>
+                    )}
+                  </div>
 
                 {msg.role === 'assistant' && msg.draftCards.length > 0 && (
                   <div className="w-full max-w-[95%]">
@@ -560,7 +667,8 @@ export function AiDrawer() {
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
 
           {statusLabel && (

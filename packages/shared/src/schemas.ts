@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
+  AI_BYOK_PRESETS,
   AI_FEEDBACK_RATINGS,
+  AI_PROVIDER_SOURCES,
   ALLOWED_ATTACHMENT_MIME_TYPES,
   API_KEY_SCOPES,
   DEVICE_PLATFORMS,
@@ -284,6 +286,22 @@ export const aiChatRequestSchema = z.object({
     .max(30),
   stream: z.boolean().optional().default(true),
   maxNewTokens: z.number().int().min(64).max(2048).optional().default(768),
+  source: z.enum(AI_PROVIDER_SOURCES).optional(),
+});
+
+export const upsertAiSettingsSchema = z.object({
+  activeSource: z.enum(AI_PROVIDER_SOURCES),
+  providerPreset: z.enum(AI_BYOK_PRESETS),
+  baseUrl: z.string().trim().max(500).nullable().optional(),
+  modelName: z.string().trim().min(1).max(160),
+  apiKey: z.string().trim().max(512).optional(),
+});
+
+export const testAiSettingsSchema = z.object({
+  providerPreset: z.enum(AI_BYOK_PRESETS),
+  baseUrl: z.string().trim().max(500).nullable().optional(),
+  modelName: z.string().trim().min(1).max(160),
+  apiKey: z.string().trim().max(512).optional(),
 });
 
 export const aiFeedbackSchema = z

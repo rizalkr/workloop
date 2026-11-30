@@ -11,7 +11,12 @@ import type { NextRequest } from 'next/server';
 import { getDb, isDatabaseConfigured, type WorkloopDb } from '@/db';
 import { aiConversations, aiMessages, projects } from '@/db/schema';
 import { fail, fromZodError, ok } from '@/lib/api-response';
-import { getLLMServiceUrl, streamLLMChat, type LlmWireMessage } from '@/lib/ai/llm-client';
+import {
+  streamLLMChat,
+  type LlmWireMessage,
+  type ResolvedLlmConfig,
+} from '@/lib/ai/llm-client';
+import { resolveUserLlmConfig } from '@/lib/ai/user-settings';
 import { buildWorkloopSystemPrompt, getJakartaNowContext } from '@/lib/ai/prompts';
 import { formatSSE } from '@/lib/ai/stream-utils';
 import { buildDraftCard, executeReadTool, isDraftTool, isReadTool } from '@/lib/ai/tools';
@@ -60,11 +65,21 @@ async function runAgenticChat(params: {
   systemPrompt: string;
   userMessages: Array<{ role: 'user' | 'assistant'; content: string }>;
   maxNewTokens: number;
+  llmConfig: ResolvedLlmConfig;
   signal?: AbortSignal;
   onEvent?: (event: string, data: unknown) => void;
 }): Promise<AiChatDonePayload> {
-  const { db, ownerId, conversationId, systemPrompt, userMessages, maxNewTokens, signal, onEvent } =
-    params;
+  const {
+    db,
+    ownerId,
+    conversationId,
+    systemPrompt,
+    userMessages,
+    maxNewTokens,
+    llmConfig,
+    signal,
+    onEvent,
+  } = params;
 
   const conversation: LlmWireMessage[] = [
     { role: 'system', content: systemPrompt },
@@ -94,6 +109,7 @@ async function runAgenticChat(params: {
       maxNewTokens,
       temperature: 0.0,
       signal,
+      config: llmConfig,
     })) {
       if (evt.event === 'token') {
         roundText += evt.data.delta;
@@ -112,17 +128,28 @@ async function runAgenticChat(params: {
       break;
     }
 
+    const normalizedRoundToolCalls = pendingToolCalls.map((tc, idx) => ({
+      ...tc,
+      id: tc.id || `call_${round}_${idx + 1}`,
+    }));
+
     conversation.push({
       role: 'assistant',
       content: '',
-      tool_calls: pendingToolCalls,
+      tool_calls: normalizedRoundToolCalls,
     });
-    allRawToolCalls.push(...pendingToolCalls);
+    allRawToolCalls.push(
+      ...normalizedRoundToolCalls.map((tc) => ({
+        id: tc.id,
+        type: tc.type,
+        function: tc.function,
+      })),
+    );
 
     let executedReadToolCount = 0;
     const roundDraftCards: AiDraftCardDto[] = [];
 
-    for (const tc of pendingToolCalls) {
+    for (const tc of normalizedRoundToolCalls) {
       const toolName = tc.function.name;
       toolsUsed.push(toolName);
       onEvent?.('status', {
@@ -141,6 +168,7 @@ async function runAgenticChat(params: {
         conversation.push({
           role: 'tool',
           name: toolName,
+          tool_call_id: tc.id,
           content: serialized,
         });
         toolMessagesToPersist.push({ name: toolName, content: serialized });
@@ -154,6 +182,7 @@ async function runAgenticChat(params: {
         conversation.push({
           role: 'tool',
           name: toolName,
+          tool_call_id: tc.id,
           content: serialized,
         });
         toolMessagesToPersist.push({ name: toolName, content: serialized });
@@ -162,6 +191,7 @@ async function runAgenticChat(params: {
         conversation.push({
           role: 'tool',
           name: toolName,
+          tool_call_id: tc.id,
           content: serialized,
         });
       }
@@ -235,15 +265,37 @@ export async function POST(request: NextRequest) {
       return fromZodError(parsed.error);
     }
 
-    if (!getLLMServiceUrl()) {
+    const db = getDb();
+
+    let resolvedLlm: Awaited<ReturnType<typeof resolveUserLlmConfig>>;
+    try {
+      resolvedLlm = await resolveUserLlmConfig(db, ownerId, parsed.data.source);
+    } catch (err) {
+      return fail(
+        'AI_BYOK_ERROR',
+        err instanceof Error
+          ? err.message
+          : 'Failed to load personal AI provider configuration.',
+        400,
+      );
+    }
+
+    const llmConfig = resolvedLlm.config;
+    if (!llmConfig) {
+      if (parsed.data.source === 'byok') {
+        return fail(
+          'AI_BYOK_NOT_CONFIGURED',
+          'Personal AI provider (BYOK) is not configured in Settings.',
+          400,
+        );
+      }
       return fail(
         'AI_SERVICE_UNCONFIGURED',
-        'Workloop AI service is not configured (LLM_SERVICE_URL is missing).',
+        'No AI provider is configured. Configure BYOK in Settings or LLM_SERVICE_URL on the server.',
         503,
       );
     }
 
-    const db = getDb();
     const [ownerProjectRows, ownerTags] = await Promise.all([
       db
         .select({
@@ -306,6 +358,7 @@ export async function POST(request: NextRequest) {
           systemPrompt,
           userMessages: parsed.data.messages,
           maxNewTokens: parsed.data.maxNewTokens,
+          llmConfig,
           signal: request.signal,
         });
         return ok(result);
@@ -339,6 +392,7 @@ export async function POST(request: NextRequest) {
             systemPrompt,
             userMessages: parsed.data.messages,
             maxNewTokens: parsed.data.maxNewTokens,
+            llmConfig,
             signal: request.signal,
             onEvent: push,
           });
