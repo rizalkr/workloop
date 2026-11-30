@@ -18,8 +18,10 @@ import type {
   TaskDto,
   TaskReminderDto,
   TaskStatus,
+  UpdateProjectInput,
   UpdateRecurringRuleInput,
   UpdateRevisionDecisionInput,
+  UpdateTagInput,
 } from '@workloop/shared';
 import {
   createContext,
@@ -51,12 +53,18 @@ interface WorkspaceContextValue {
   deviceTokens: DeviceTokenDto[];
   selectedTaskId: string | null;
   isNewTaskOpen: boolean;
+  newTaskDefaultProjectId: string | null;
+  isProjectModalOpen: boolean;
+  editingProject: ProjectDto | null;
   isAiDrawerOpen: boolean;
   aiDraftPrompt: string | null;
   openTask: (taskId: string) => void;
   closeTask: () => void;
-  openNewTask: () => void;
+  openNewTask: (options?: { projectId?: string | null }) => void;
   closeNewTask: () => void;
+  openNewProject: () => void;
+  openEditProject: (project: ProjectDto) => void;
+  closeProjectModal: () => void;
   openAiDrawer: (initialPrompt?: string) => void;
   closeAiDrawer: () => void;
   consumeAiDraftPrompt: () => void;
@@ -64,8 +72,11 @@ interface WorkspaceContextValue {
   createTask: (input: CreateTaskInput) => Promise<TaskDto | null>;
   updateTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
   createTag: (name: string, color: string) => Promise<TagDto | null>;
+  updateTag: (tagId: string, input: UpdateTagInput) => Promise<TagDto | null>;
   deleteTag: (tagId: string) => Promise<void>;
-  createProject: (name: string, category: ProjectDto['category'], color: string) => Promise<ProjectDto | null>;
+  createProject: (name: string, category: string, color: string) => Promise<ProjectDto | null>;
+  updateProject: (projectId: string, input: UpdateProjectInput) => Promise<ProjectDto | null>;
+  deleteProject: (projectId: string) => Promise<void>;
   submitRevisionRound: (
     taskId: string,
     payload: {
@@ -127,6 +138,10 @@ async function parseApiJson<T>(res: Response): Promise<T> {
   return json.data as T;
 }
 
+function sortProjectsByName(list: ProjectDto[]): ProjectDto[] {
+  return [...list].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function WorkspaceProvider({
   initial,
   children,
@@ -151,13 +166,34 @@ export function WorkspaceProvider({
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
+  const [newTaskDefaultProjectId, setNewTaskDefaultProjectId] = useState<string | null>(null);
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<ProjectDto | null>(null);
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
   const [aiDraftPrompt, setAiDraftPrompt] = useState<string | null>(null);
 
   const openTask = useCallback((taskId: string) => setSelectedTaskId(taskId), []);
   const closeTask = useCallback(() => setSelectedTaskId(null), []);
-  const openNewTask = useCallback(() => setIsNewTaskOpen(true), []);
-  const closeNewTask = useCallback(() => setIsNewTaskOpen(false), []);
+  const openNewTask = useCallback((options?: { projectId?: string | null }) => {
+    setNewTaskDefaultProjectId(options?.projectId ?? null);
+    setIsNewTaskOpen(true);
+  }, []);
+  const closeNewTask = useCallback(() => {
+    setIsNewTaskOpen(false);
+    setNewTaskDefaultProjectId(null);
+  }, []);
+  const openNewProject = useCallback(() => {
+    setEditingProject(null);
+    setIsProjectModalOpen(true);
+  }, []);
+  const openEditProject = useCallback((project: ProjectDto) => {
+    setEditingProject(project);
+    setIsProjectModalOpen(true);
+  }, []);
+  const closeProjectModal = useCallback(() => {
+    setIsProjectModalOpen(false);
+    setEditingProject(null);
+  }, []);
   const openAiDrawer = useCallback((initialPrompt?: string) => {
     if (initialPrompt && initialPrompt.trim()) {
       setAiDraftPrompt(initialPrompt);
@@ -308,6 +344,13 @@ export function WorkspaceProvider({
       setTasks((prev) =>
         prev.map((t) => ({ ...t, tags: t.tags.filter((tag) => tag.id !== tagId) })),
       );
+      setDetailsCache((prev) => {
+        const next: Record<string, TaskDetailDto> = {};
+        for (const [taskId, detail] of Object.entries(prev)) {
+          next[taskId] = { ...detail, tags: detail.tags.filter((tag) => tag.id !== tagId) };
+        }
+        return next;
+      });
       if (initial.mode === 'live') {
         const res = await fetch(`/api/v1/tags/${tagId}`, { method: 'DELETE' });
         await parseApiJson(res);
@@ -316,22 +359,66 @@ export function WorkspaceProvider({
     [initial.mode],
   );
 
+  const updateTag = useCallback(
+    async (tagId: string, input: UpdateTagInput): Promise<TagDto | null> => {
+      let updated: TagDto | null = null;
+      if (initial.mode === 'preview') {
+        const existing = tags.find((t) => t.id === tagId);
+        if (!existing) return null;
+        updated = {
+          id: existing.id,
+          name: input.name ?? existing.name,
+          color: input.color ?? existing.color,
+        };
+      } else {
+        const res = await fetch(`/api/v1/tags/${tagId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        updated = await parseApiJson<TagDto>(res);
+      }
+
+      if (!updated) return null;
+      const savedTag = updated;
+      setTags((prev) => prev.map((t) => (t.id === tagId ? savedTag : t)));
+      setTasks((prev) =>
+        prev.map((t) => ({
+          ...t,
+          tags: t.tags.map((tag) => (tag.id === tagId ? savedTag : tag)),
+        })),
+      );
+      setDetailsCache((prev) => {
+        const next: Record<string, TaskDetailDto> = {};
+        for (const [taskId, detail] of Object.entries(prev)) {
+          next[taskId] = {
+            ...detail,
+            tags: detail.tags.map((tag) => (tag.id === tagId ? savedTag : tag)),
+          };
+        }
+        return next;
+      });
+      return savedTag;
+    },
+    [initial.mode, tags],
+  );
+
   const createProject = useCallback(
     async (
       name: string,
-      category: ProjectDto['category'],
+      category: string,
       color: string,
     ): Promise<ProjectDto | null> => {
       if (initial.mode === 'preview') {
         const created: ProjectDto = {
           id: crypto.randomUUID(),
           name,
-          slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || `project-${Date.now().toString(36)}`,
           category,
           color,
           isArchived: false,
         };
-        setProjects((prev) => [...prev, created]);
+        setProjects((prev) => sortProjectsByName([...prev, created]));
         return created;
       }
       const res = await fetch('/api/v1/projects', {
@@ -340,8 +427,92 @@ export function WorkspaceProvider({
         body: JSON.stringify({ name, category, color }),
       });
       const created = await parseApiJson<ProjectDto>(res);
-      setProjects((prev) => [...prev, created]);
+      setProjects((prev) => sortProjectsByName([...prev, created]));
       return created;
+    },
+    [initial.mode],
+  );
+
+  const updateProject = useCallback(
+    async (projectId: string, input: UpdateProjectInput): Promise<ProjectDto | null> => {
+      let updated: ProjectDto | null = null;
+      if (initial.mode === 'preview') {
+        const existing = projects.find((p) => p.id === projectId);
+        if (!existing) return null;
+        updated = {
+          ...existing,
+          name: input.name ?? existing.name,
+          category: input.category ?? existing.category,
+          color: input.color ?? existing.color,
+          isArchived: input.isArchived ?? existing.isArchived,
+        };
+      } else {
+        const res = await fetch(`/api/v1/projects/${projectId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        updated = await parseApiJson<ProjectDto>(res);
+      }
+
+      if (!updated) return null;
+      const saved = updated;
+      setProjects((prev) => sortProjectsByName(prev.map((p) => (p.id === projectId ? saved : p))));
+
+      if (input.name !== undefined) {
+        setTasks((prev) =>
+          prev.map((t) => (t.projectId === projectId ? { ...t, projectName: saved.name } : t)),
+        );
+        setDetailsCache((prev) => {
+          const next: Record<string, TaskDetailDto> = {};
+          for (const [taskId, detail] of Object.entries(prev)) {
+            next[taskId] =
+              detail.projectId === projectId ? { ...detail, projectName: saved.name } : detail;
+          }
+          return next;
+        });
+        setRecurringRules((prev) =>
+          prev.map((r) => (r.projectId === projectId ? { ...r, projectName: saved.name } : r)),
+        );
+        setShareLinks((prev) =>
+          prev.map((l) => (l.projectId === projectId ? { ...l, projectName: saved.name } : l)),
+        );
+      }
+
+      return saved;
+    },
+    [initial.mode, projects],
+  );
+
+  const deleteProject = useCallback(
+    async (projectId: string) => {
+      if (initial.mode === 'live') {
+        const res = await fetch(`/api/v1/projects/${projectId}`, { method: 'DELETE' });
+        await parseApiJson(res);
+      }
+
+      setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.projectId === projectId ? { ...t, projectId: null, projectName: null } : t,
+        ),
+      );
+      setDetailsCache((prev) => {
+        const next: Record<string, TaskDetailDto> = {};
+        for (const [taskId, detail] of Object.entries(prev)) {
+          next[taskId] =
+            detail.projectId === projectId
+              ? { ...detail, projectId: null, projectName: null }
+              : detail;
+        }
+        return next;
+      });
+      setRecurringRules((prev) =>
+        prev.map((r) =>
+          r.projectId === projectId ? { ...r, projectId: null, projectName: null } : r,
+        ),
+      );
+      setShareLinks((prev) => prev.filter((l) => l.projectId !== projectId));
     },
     [initial.mode],
   );
@@ -1099,12 +1270,18 @@ export function WorkspaceProvider({
       deviceTokens,
       selectedTaskId,
       isNewTaskOpen,
+      newTaskDefaultProjectId,
+      isProjectModalOpen,
+      editingProject,
       isAiDrawerOpen,
       aiDraftPrompt,
       openTask,
       closeTask,
       openNewTask,
       closeNewTask,
+      openNewProject,
+      openEditProject,
+      closeProjectModal,
       openAiDrawer,
       closeAiDrawer,
       consumeAiDraftPrompt,
@@ -1112,8 +1289,11 @@ export function WorkspaceProvider({
       createTask,
       updateTaskStatus,
       createTag,
+      updateTag,
       deleteTag,
       createProject,
+      updateProject,
+      deleteProject,
       submitRevisionRound,
       decideRevisionRound,
       addRevisionItem,
@@ -1144,6 +1324,7 @@ export function WorkspaceProvider({
       archivedTasks,
       closeAiDrawer,
       closeNewTask,
+      closeProjectModal,
       closeTask,
       consumeAiDraftPrompt,
       createPersonalApiKey,
@@ -1155,11 +1336,13 @@ export function WorkspaceProvider({
       createTaskReminder,
       decideRevisionRound,
       deleteAttachment,
+      deleteProject,
       deleteRecurringRule,
       deleteRevisionItem,
       deleteTag,
       deleteTaskReminder,
       deviceTokens,
+      editingProject,
       getAttachmentDownloadUrl,
       initial.fcmServerEnabled,
       initial.mailerProvider,
@@ -1168,10 +1351,14 @@ export function WorkspaceProvider({
       initial.userEmail,
       isAiDrawerOpen,
       isNewTaskOpen,
+      isProjectModalOpen,
       loadTaskDetail,
       markNotificationsRead,
+      newTaskDefaultProjectId,
       notifications,
       openAiDrawer,
+      openEditProject,
+      openNewProject,
       openNewTask,
       openTask,
       projects,
@@ -1189,7 +1376,9 @@ export function WorkspaceProvider({
       tasks,
       toggleRevisionItem,
       unreadNotificationsCount,
+      updateProject,
       updateRecurringRule,
+      updateTag,
       updateTaskStatus,
       uploadTaskAttachment,
     ],

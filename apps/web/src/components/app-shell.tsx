@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CheckCheck,
   CheckSquare,
+  FolderKanban,
   Kanban,
   Layers,
   LogOut,
@@ -23,17 +24,19 @@ import { cn } from '@/lib/cn';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 import { AiDrawer } from './ai-drawer';
 import { NewTaskModal } from './new-task-modal';
+import { ProjectModal } from './project-modal';
 import { TaskDetailDrawer } from './task-detail-drawer';
 import { useTheme } from './theme-provider';
 import { useWorkspace } from './workspace-context';
 
 const NAV_ITEMS = [
   { href: '/today', label: 'Today', icon: CheckSquare },
+  { href: '/projects', label: 'Projects', icon: FolderKanban },
   { href: '/board', label: 'Board', icon: Kanban },
-  { href: '/recurring', label: 'Recurring BI', icon: CalendarClock },
+  { href: '/recurring', label: 'Recurring', icon: CalendarClock },
   { href: '/notifications', label: 'Notifications', icon: Bell },
   { href: '/archive', label: 'Archive', icon: Archive },
-  { href: '/settings', label: 'Settings & API', icon: Settings },
+  { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -43,13 +46,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   const {
     mode,
     userEmail,
+    projects,
+    tasks,
     openNewTask,
+    openNewProject,
     openAiDrawer,
     openTask,
     notifications,
     unreadNotificationsCount,
     markNotificationsRead,
   } = useWorkspace();
+
+  const activeProjects = projects.filter((p) => !p.isArchived);
 
   const [bellOpen, setBellOpen] = useState(false);
 
@@ -98,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:py-3">
+        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-none md:flex-col md:py-3">
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
@@ -127,6 +135,64 @@ export function AppShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
+
+        <div className="hidden border-t border-[var(--wl-border)] px-3 py-3 md:flex md:flex-1 md:flex-col">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--wl-muted)]">
+              Projects
+            </span>
+            <button
+              type="button"
+              onClick={openNewProject}
+              aria-label="New project"
+              title="New project"
+              className="rounded p-0.5 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              <Plus className="size-3.5" />
+            </button>
+          </div>
+
+          {activeProjects.length === 0 ? (
+            <button
+              type="button"
+              onClick={openNewProject}
+              className="rounded-lg border border-dashed border-[var(--wl-border)] px-2.5 py-2 text-left text-[11px] font-medium text-[var(--wl-muted)] transition hover:border-indigo-500/50 hover:text-[var(--wl-text)]"
+            >
+              + Create project
+            </button>
+          ) : (
+            <div className="max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
+              {activeProjects.map((project) => {
+                const active = pathname === `/projects/${project.id}`;
+                const openCount = tasks.filter(
+                  (t) => t.projectId === project.id && t.status !== 'done',
+                ).length;
+                return (
+                  <Link
+                    key={project.id}
+                    href={`/projects/${project.id}`}
+                    className={cn(
+                      'flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition',
+                      active
+                        ? 'bg-indigo-600/10 font-medium text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                        : 'text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]',
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: project.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{project.name}</span>
+                    </span>
+                    <span className="mono-num shrink-0 text-[10px] opacity-75">{openCount}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         <div className="hidden border-t border-[var(--wl-border)] p-3 md:block">
           <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
@@ -159,8 +225,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex items-center justify-between gap-3 border-b border-[var(--wl-border)] bg-[var(--wl-surface)] px-4 py-3 sm:px-6">
           <p className="text-xs text-[var(--wl-muted)]">
             {mode === 'preview'
-              ? 'Preview Mode — configure .env.local to connect Supabase PostgreSQL and Cloudflare R2'
-              : 'Personal Workspace — Web Dev & BI'}
+              ? 'Preview Mode — configure .env to connect Supabase PostgreSQL and Cloudflare R2'
+              : 'Personal Workspace'}
           </p>
 
           <div className="relative flex items-center gap-2">
@@ -252,7 +318,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <button
               type="button"
-              onClick={openNewTask}
+              onClick={() => openNewTask()}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
             >
               <Plus className="size-3.5" />
@@ -265,6 +331,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <NewTaskModal />
+      <ProjectModal />
       <TaskDetailDrawer />
       <AiDrawer />
     </div>

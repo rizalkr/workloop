@@ -250,7 +250,7 @@ export function PublicProjectShare({ token }: { token: string }) {
                 className="space-y-4 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5"
               >
                 <h2 className="text-sm font-semibold text-[var(--wl-text)]">
-                  Submit a New Task or BI Request
+                  Submit a New Task Request
                 </h2>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -295,7 +295,7 @@ export function PublicProjectShare({ token }: { token: string }) {
                       required
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Brief summary of the bug, feature, or BI report..."
+                      placeholder="Brief summary of the request, issue, or deliverable..."
                       className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                     />
                   </div>

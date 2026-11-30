@@ -1,7 +1,8 @@
 'use client';
 
-import type { TaskDto } from '@workloop/shared';
-import { AlertCircle, CheckCircle2, Clock, GitPullRequestDraft } from 'lucide-react';
+import { formatProjectCategory, type TaskDto } from '@workloop/shared';
+import { AlertCircle, CheckCircle2, Clock, GitPullRequestDraft, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
@@ -75,7 +76,8 @@ function BentoTaskRow({ task }: { task: TaskDto }) {
 }
 
 export default function TodayPage() {
-  const { tasks, projects, openNewTask } = useWorkspace();
+  const { tasks, projects, openNewTask, openNewProject } = useWorkspace();
+  const activeProjects = projects.filter((p) => !p.isArchived);
   const nowMs = Date.now();
 
   const openTasks = tasks.filter((t) => t.status !== 'done');
@@ -99,7 +101,7 @@ export default function TodayPage() {
             Today &amp; Overdue
           </h1>
           <p className="text-xs text-[var(--wl-muted)]">
-            Daily triage across Web Dev deliverables, BI schedules, and active revision rounds.
+            Daily triage across active projects, scheduled work, and open revision rounds.
           </p>
         </div>
       </div>
@@ -178,7 +180,7 @@ export default function TodayPage() {
                 <p>No tasks scheduled for the rest of today.</p>
                 <button
                   type="button"
-                  onClick={openNewTask}
+                  onClick={() => openNewTask()}
                   className="mt-2 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                 >
                   + Add task for today
@@ -212,30 +214,62 @@ export default function TodayPage() {
         </section>
 
         <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4 lg:col-span-4">
-          <h2 className="mb-3 text-sm font-semibold text-[var(--wl-text)]">Projects</h2>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--wl-text)]">Projects</h2>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openNewProject}
+                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                <Plus className="size-3" />
+                New
+              </button>
+              <Link
+                href="/projects"
+                className="text-[11px] font-medium text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+              >
+                View all
+              </Link>
+            </div>
+          </div>
+
           <div className="space-y-2">
-            {projects.length === 0 ? (
-              <p className="text-xs text-[var(--wl-muted)]">
-                No projects yet. Create one in Settings.
-              </p>
+            {activeProjects.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
+                <p>No active projects yet.</p>
+                <button
+                  type="button"
+                  onClick={openNewProject}
+                  className="mt-2 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                >
+                  + Create project
+                </button>
+              </div>
             ) : (
-              projects.map((project) => {
+              activeProjects.map((project) => {
                 const count = openTasks.filter((t) => t.projectId === project.id).length;
                 return (
-                  <div
+                  <Link
                     key={project.id}
-                    className="flex items-center justify-between rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs"
+                    href={`/projects/${project.id}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs transition hover:border-indigo-500/40"
                   >
-                    <span className="flex items-center gap-2 truncate text-[var(--wl-text)]">
+                    <span className="flex min-w-0 items-center gap-2 text-[var(--wl-text)]">
                       <span
                         className="size-2 shrink-0 rounded-full"
                         style={{ backgroundColor: project.color }}
                         aria-hidden="true"
                       />
-                      <span className="truncate">{project.name}</span>
+                      <span className="truncate font-medium">{project.name}</span>
+                      <span className="shrink-0 text-[10px] text-[var(--wl-muted)]">
+                        {formatProjectCategory(project.category)}
+                      </span>
                     </span>
-                    <span className="mono-num text-[11px] text-[var(--wl-muted)]">{count}</span>
-                  </div>
+                    <span className="mono-num shrink-0 text-[11px] text-[var(--wl-muted)]">
+                      {count}
+                    </span>
+                  </Link>
                 );
               })
             )}

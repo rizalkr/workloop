@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
   const now = new Date();
   const jakartaDate = formatLocalDateKey(now, JAKARTA_TZ);
 
-  // 1. Spawn due recurring BI rules
+  // 1. Spawn due recurring rules
   const dueRules = await db
     .select()
     .from(recurringRules)

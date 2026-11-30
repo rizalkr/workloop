@@ -7,7 +7,6 @@ import type {
   ApiKeyScope,
   DevicePlatform,
   NotificationType,
-  ProjectCategory,
   RecurringCadence,
   ReminderKind,
   RevisionDecision,
@@ -34,16 +33,20 @@ import type {
   publicProjectRequestSchema,
   publicReviewActionSchema,
   registerDeviceTokenSchema,
+  updateProjectSchema,
   updateRecurringRuleSchema,
   updateRevisionDecisionSchema,
   updateRevisionItemSchema,
+  updateTagSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
   verifySharePinSchema,
 } from './schemas';
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 export type CreateTagInput = z.infer<typeof createTagSchema>;
+export type UpdateTagInput = z.infer<typeof updateTagSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type UpdateTaskStatusInput = z.infer<typeof updateTaskStatusSchema>;
@@ -76,7 +79,7 @@ export interface ProjectDto {
   id: string;
   name: string;
   slug: string;
-  category: ProjectCategory;
+  category: string;
   color: string;
   isArchived: boolean;
 }

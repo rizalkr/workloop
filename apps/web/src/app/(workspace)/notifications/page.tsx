@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn';
 const TYPE_LABELS: Record<NotificationType, string> = {
   reminder: 'Reminder',
   overdue: 'Overdue',
-  recurring_spawned: 'Recurring BI',
+  recurring_spawned: 'Recurring',
   stakeholder_request: 'Stakeholder Request',
   stakeholder_revision: 'Revision Requested',
   stakeholder_approved: 'Approved',

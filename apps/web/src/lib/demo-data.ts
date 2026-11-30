@@ -16,28 +16,28 @@ const daysAgo = (days: number) => new Date(now - days * 24 * 3600 * 1000).toISOS
 export const DEMO_PROJECTS: ProjectDto[] = [
   {
     id: '00000000-0000-4000-8000-000000000101',
-    name: 'Company Web Portal',
-    slug: 'company-web-portal',
-    category: 'web_dev',
+    name: 'Product Portal',
+    slug: 'product-portal',
+    category: 'Work',
     color: '#4F46E5',
     isArchived: false,
   },
   {
     id: '00000000-0000-4000-8000-000000000102',
-    name: 'Executive BI Warehouse',
-    slug: 'executive-bi-warehouse',
-    category: 'bi',
+    name: 'Operations Reporting',
+    slug: 'operations-reporting',
+    category: 'Operations',
     color: '#0D9488',
     isArchived: false,
   },
 ];
 
 export const DEMO_TAGS: TagDto[] = [
-  { id: '00000000-0000-4000-8000-000000000201', name: 'Web Dev', color: '#4F46E5' },
-  { id: '00000000-0000-4000-8000-000000000202', name: 'BI', color: '#0D9488' },
-  { id: '00000000-0000-4000-8000-000000000203', name: 'Dashboard', color: '#0284C7' },
-  { id: '00000000-0000-4000-8000-000000000204', name: 'Bug', color: '#DC2626' },
-  { id: '00000000-0000-4000-8000-000000000205', name: 'Ad-hoc', color: '#D97706' },
+  { id: '00000000-0000-4000-8000-000000000201', name: 'Priority', color: '#DC2626' },
+  { id: '00000000-0000-4000-8000-000000000202', name: 'Follow-up', color: '#4F46E5' },
+  { id: '00000000-0000-4000-8000-000000000203', name: 'Blocked', color: '#D97706' },
+  { id: '00000000-0000-4000-8000-000000000204', name: 'Routine', color: '#0D9488' },
+  { id: '00000000-0000-4000-8000-000000000205', name: 'Ad-hoc', color: '#0284C7' },
 ];
 
 export const DEMO_TASKS: TaskDetailDto[] = [
@@ -143,8 +143,8 @@ export const DEMO_TASKS: TaskDetailDto[] = [
     id: '00000000-0000-4000-8000-000000000303',
     projectId: DEMO_PROJECTS[1].id,
     projectName: DEMO_PROJECTS[1].name,
-    title: 'Weekly Retention Cohort Refresh (Routine BI)',
-    description: 'Verify BigQuery scheduled query run and check cohort table freshness.',
+    title: 'Weekly KPI Review Preparation (Routine)',
+    description: 'Verify weekly metrics export and summarize key changes before team sync.',
     status: 'backlog',
     priority: 'medium',
     position: 2,
@@ -227,7 +227,7 @@ export const DEMO_TASKS: TaskDetailDto[] = [
 export const DEMO_API_KEYS: ApiKeyDto[] = [
   {
     id: '00000000-0000-4000-8000-000000000601',
-    name: 'BI Pipeline Alert (Preview Sample)',
+    name: 'Automation Webhook (Preview Sample)',
     keyPrefix: 'wl_live_9e42a1',
     scopes: ['tasks:write', 'tasks:read'],
     lastUsedAt: hoursFromNow(-3),
@@ -294,7 +294,7 @@ export const DEMO_NOTIFICATIONS: NotificationDto[] = [
     id: '00000000-0000-4000-8000-000000000902',
     taskId: DEMO_TASKS[2].id,
     type: 'recurring_spawned',
-    title: 'Recurring BI Task Spawned',
+    title: 'Recurring Task Spawned',
     body: DEMO_TASKS[2].title,
     deepLink: `/today?task=${DEMO_TASKS[2].id}`,
     isRead: false,
@@ -338,7 +338,7 @@ export const DEMO_SHARE_LINKS: ShareLinkDto[] = [
     projectName: DEMO_PROJECTS[1].name,
     taskId: null,
     taskTitle: null,
-    label: 'Finance BI Intake Link',
+    label: 'Client Intake Link',
     hasPin: false,
     canCreateRequest: true,
     canSubmitRevision: false,

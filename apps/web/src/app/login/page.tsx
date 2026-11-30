@@ -55,7 +55,7 @@ export default function LoginPage() {
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-[var(--wl-text)]">Workloop</h1>
             <p className="text-xs text-[var(--wl-muted)]">
-              Task, BI Schedule & Versioned Revision Tracker
+              Task, Schedule &amp; Versioned Revision Tracker
             </p>
           </div>
         </div>

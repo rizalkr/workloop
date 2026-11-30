@@ -3,6 +3,7 @@ import 'server-only';
 import {
   AI_DRAFT_TOOLS,
   AI_READ_TOOLS,
+  formatProjectCategory,
   RECURRING_CADENCES,
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -314,24 +315,16 @@ export async function executeReadTool(
   let revisionNeededCount = 0;
   let completedInRangeCount = 0;
   let openRevisionItems = 0;
-  const byStream = { web_dev: 0, bi: 0, general: 0 };
+  const byCategory: Record<string, number> = {};
   const byPriority = { low: 0, medium: 0, high: 0, urgent: 0 };
 
   for (const task of allTasks) {
     if (task.status !== 'done') {
       byPriority[task.priority] += 1;
-      const projCategory = task.projectId ? categoryByProjectId.get(task.projectId) : null;
-      const tagNames = task.tags.map((t) => t.name.toLowerCase());
-      if (projCategory === 'bi' || tagNames.some((n) => n === 'bi' || n === 'dashboard')) {
-        byStream.bi += 1;
-      } else if (
-        projCategory === 'web_dev' ||
-        tagNames.some((n) => n === 'web dev' || n === 'bug')
-      ) {
-        byStream.web_dev += 1;
-      } else {
-        byStream.general += 1;
-      }
+      const categoryLabel = task.projectId
+        ? formatProjectCategory(categoryByProjectId.get(task.projectId))
+        : 'Unassigned';
+      byCategory[categoryLabel] = (byCategory[categoryLabel] ?? 0) + 1;
     }
 
     if (task.status === 'in_progress') inProgressCount += 1;
@@ -379,7 +372,7 @@ export async function executeReadTool(
       revisionNeededCount,
       completedInRangeCount,
       openRevisionItems,
-      byStream,
+      byCategory,
       byPriority,
       recurringDueInRange,
     },

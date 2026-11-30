@@ -272,7 +272,7 @@ export async function spawnTaskFromRecurringRule(
     ownerId: rule.ownerId,
     taskId,
     type: 'recurring_spawned',
-    title: 'Recurring BI Task Spawned',
+    title: 'Recurring Task Spawned',
     body: title,
     deepLink: `/today?task=${taskId}`,
     dedupeKey: options?.manual ? `recurring-manual:${taskId}` : `recurring:${rule.id}:${dateKey}`,

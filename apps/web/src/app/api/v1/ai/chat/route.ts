@@ -30,7 +30,7 @@ function getToolStatusMessage(toolName: string): string {
     case 'getTaskRevisionHistory':
       return 'Mengambil riwayat revisi task...';
     case 'getWorkloadSummary':
-      return 'Menghitung ringkasan workload Web Dev & BI...';
+      return 'Menghitung ringkasan workload...';
     case 'proposeTaskFromBrief':
       return 'Menyusun Draft Confirmation Card task...';
     case 'proposeRevisionItems':

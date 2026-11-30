@@ -40,8 +40,8 @@ interface DrawerMessage {
 
 const QUICK_PROMPTS = [
   'Ringkas workload hari ini dan task yang overdue.',
-  'Buatkan task: Fix API timeout /orders & refresh dashboard BI besok jam 15:00 priority high.',
-  'Pecah catatan WA ini jadi checklist revisi: warna chart terlalu gelap, tambah filter tanggal, export CSV error.',
+  'Buatkan task: Finalisasi materi presentasi & kirim update ke klien besok jam 15:00 priority high.',
+  'Pecah catatan chat ini jadi checklist revisi: rapikan ringkasan eksekutif, tambah filter tanggal, perbaiki format lampiran.',
 ];
 
 export function AiDrawer() {
@@ -439,7 +439,7 @@ export function AiDrawer() {
             <div className="space-y-4 py-6">
               <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-bg)] p-4">
                 <p className="text-xs font-semibold text-[var(--wl-text)]">
-                  Web Dev &amp; BI Brief Assistant (`workloop` LoRA)
+                  Workspace Brief &amp; Revision Assistant
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--wl-muted)]">
                   Paste catatan WhatsApp, ringkas workload hari ini, pecah feedback revisi jadi

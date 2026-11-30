@@ -85,7 +85,7 @@ export default function RecurringPage() {
       setTitleTemplate('');
       setDescriptionTemplate('');
       setDefaultTagIds([]);
-      setMessage('Recurring BI schedule saved.');
+      setMessage('Recurring schedule saved.');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to create recurring rule');
     } finally {
@@ -113,10 +113,10 @@ export default function RecurringPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
-          Recurring BI Schedules
+          Recurring Schedules
         </h1>
         <p className="text-xs text-[var(--wl-muted)]">
-          Automate daily, weekly, and monthly KPI refreshes via Supabase pg_cron or trigger manually anytime.
+          Automate daily, weekly, and monthly recurring tasks via pg_cron or trigger manually anytime.
         </p>
       </div>
 
@@ -145,7 +145,7 @@ export default function RecurringPage() {
               required
               value={titleTemplate}
               onChange={(e) => setTitleTemplate(e.target.value)}
-              placeholder="e.g., Weekly KPI Dashboard Refresh ({{date}})"
+              placeholder="e.g., Weekly Status Report ({{date}})"
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
           </div>
@@ -340,7 +340,7 @@ export default function RecurringPage() {
 
         {recurringRules.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] p-6 text-center text-xs text-[var(--wl-muted)]">
-            No recurring BI rules yet.
+            No recurring rules yet.
           </p>
         ) : (
           <div className="space-y-2.5">

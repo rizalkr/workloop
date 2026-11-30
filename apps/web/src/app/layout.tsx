@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Workloop — Task, BI Schedule & Revision Tracker',
+  title: 'Workloop — Task, Schedule & Revision Tracker',
   description:
-    'Personal-first work, recurring BI schedule, and versioned revision tracker for Web Developers and BI Analysts.',
+    'Personal-first workspace for projects, recurring schedules, and versioned revision tracking.',
   manifest: '/manifest.json',
 };
 

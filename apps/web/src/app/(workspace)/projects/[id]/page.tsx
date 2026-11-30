@@ -1,0 +1,719 @@
+'use client';
+
+import {
+  formatProjectCategory,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  TASK_STATUS_LABELS,
+  type TaskPriority,
+  type TaskStatus,
+} from '@workloop/shared';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  LayoutGrid,
+  Link2,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useMemo, useState, type FormEvent } from 'react';
+import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
+import { useWorkspace } from '@/components/workspace-context';
+import { cn } from '@/lib/cn';
+
+export default function ProjectDetailPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const projectId = params?.id ?? '';
+
+  const {
+    projects,
+    tasks,
+    shareLinks,
+    openTask,
+    openNewTask,
+    openEditProject,
+    updateProject,
+    deleteProject,
+    updateTaskStatus,
+    createShareLink,
+    revokeShareLink,
+  } = useWorkspace();
+
+  const project = projects.find((p) => p.id === projectId) ?? null;
+
+  const [viewMode, setViewMode] = useState<'list' | 'board'>('list');
+  const [search, setSearch] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Share Project drawer/panel state
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareLabel, setShareLabel] = useState('');
+  const [sharePin, setSharePin] = useState('');
+  const [shareCanCreate, setShareCanCreate] = useState(true);
+  const [shareExpiryDays, setShareExpiryDays] = useState('30');
+  const [revealedShareUrl, setRevealedShareUrl] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  const projectTasks = useMemo(
+    () => tasks.filter((t) => t.projectId === projectId),
+    [tasks, projectId],
+  );
+
+  const projectShareLinks = useMemo(
+    () => shareLinks.filter((l) => l.scope === 'project' && l.projectId === projectId),
+    [shareLinks, projectId],
+  );
+
+  const filteredTasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return projectTasks.filter((task) => {
+      if (priorityFilter && task.priority !== priorityFilter) return false;
+      if (q) {
+        const hay = `${task.title} ${task.description ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [projectTasks, priorityFilter, search]);
+
+  if (!project) {
+    return (
+      <div className="mx-auto max-w-3xl rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-8 text-center">
+        <p className="text-sm font-semibold text-[var(--wl-text)]">Project not found</p>
+        <p className="mt-1 text-xs text-[var(--wl-muted)]">
+          This project may have been deleted or does not exist in your workspace.
+        </p>
+        <Link
+          href="/projects"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+        >
+          <ArrowLeft className="size-3.5" />
+          Back to Projects
+        </Link>
+      </div>
+    );
+  }
+
+  const nowMs = Date.now();
+  const openTasks = projectTasks.filter((t) => t.status !== 'done');
+  const overdueCount = openTasks.filter(
+    (t) => t.dueAt !== null && new Date(t.dueAt).getTime() < nowMs,
+  ).length;
+  const revisionCount = openTasks.filter(
+    (t) => t.status === 'revision_needed' || (t.openRevisionItemsCount ?? 0) > 0,
+  ).length;
+  const doneCount = projectTasks.filter((t) => t.status === 'done').length;
+
+  async function handleToggleArchive() {
+    if (!project) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateProject(project.id, { isArchived: !project.isArchived });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update project');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!project) return;
+    const confirmed = window.confirm(
+      `Delete project "${project.name}"? Its tasks will remain in your workspace as unassigned, and project share links will be removed.`,
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteProject(project.id);
+      router.push('/projects');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete project');
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateShare(e: FormEvent) {
+    e.preventDefault();
+    if (!project) return;
+    setError(null);
+    setRevealedShareUrl(null);
+    try {
+      const res = await createShareLink({
+        scope: 'project',
+        projectId: project.id,
+        label: shareLabel.trim() || null,
+        pin: sharePin.trim() || null,
+        canCreateRequest: shareCanCreate,
+        canSubmitRevision: false,
+        expiresInDays: shareExpiryDays === 'never' ? null : Number(shareExpiryDays),
+      });
+      if (res) {
+        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+        setRevealedShareUrl(`${origin}${res.sharePath}`);
+      }
+      setShareLabel('');
+      setSharePin('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create project share link');
+    }
+  }
+
+  async function copyShareUrl() {
+    if (!revealedShareUrl) return;
+    await navigator.clipboard.writeText(revealedShareUrl);
+    setCopiedShare(true);
+    setTimeout(() => setCopiedShare(false), 2000);
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div>
+        <Link
+          href="/projects"
+          className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+        >
+          <ArrowLeft className="size-3.5" />
+          Projects
+        </Link>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className="size-3.5 shrink-0 rounded-full"
+              style={{ backgroundColor: project.color }}
+              aria-hidden="true"
+            />
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
+              {project.name}
+            </h1>
+            <span className="rounded-md bg-[var(--wl-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--wl-muted)]">
+              {formatProjectCategory(project.category)}
+            </span>
+            {project.isArchived && (
+              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                Archived
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openNewTask({ projectId: project.id })}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
+            >
+              <Plus className="size-3.5" />
+              Add Task
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareOpen((prev) => !prev)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition',
+                shareOpen
+                  ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                  : 'border-[var(--wl-border)] bg-[var(--wl-surface)] text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]',
+              )}
+            >
+              <Share2 className="size-3.5" />
+              Share Project
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => openEditProject(project)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              <Pencil className="size-3.5" />
+              Edit
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleToggleArchive()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              {project.isArchived ? (
+                <>
+                  <ArchiveRestore className="size-3.5" />
+                  Unarchive
+                </>
+              ) : (
+                <>
+                  <Archive className="size-3.5" />
+                  Archive
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDelete()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+            >
+              <Trash2 className="size-3.5" />
+              Delete
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+
+      {shareOpen && (
+        <section className="space-y-4 rounded-xl border border-indigo-500/30 bg-[var(--wl-surface)] p-4">
+          <div className="flex items-center gap-2">
+            <Link2 className="size-4 text-indigo-500" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--wl-text)]">
+                Share {project.name} (/p/...)
+              </h2>
+              <p className="text-xs text-[var(--wl-muted)]">
+                Create a PIN-optional stakeholder link for this project without requiring an account.
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleCreateShare}
+            className="space-y-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3.5"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <input
+                type="text"
+                value={shareLabel}
+                onChange={(e) => setShareLabel(e.target.value)}
+                placeholder="Label (e.g., Client Intake)"
+                className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={sharePin}
+                onChange={(e) => setSharePin(e.target.value)}
+                placeholder="Optional PIN (4-8 digits)"
+                className="mono-num rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+              />
+              <select
+                value={shareExpiryDays}
+                onChange={(e) => setShareExpiryDays(e.target.value)}
+                className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
+              >
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="never">No expiration</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-[var(--wl-muted)]">
+                <input
+                  type="checkbox"
+                  checked={shareCanCreate}
+                  onChange={(e) => setShareCanCreate(e.target.checked)}
+                  className="size-3.5 accent-indigo-600"
+                />
+                Allow stakeholders to submit new task requests
+              </label>
+              <button
+                type="submit"
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+              >
+                Create Share Link
+              </button>
+            </div>
+          </form>
+
+          {revealedShareUrl && (
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3.5">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                Copy your share link now — tokens are stored as hashes and cannot be recovered later.
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <code className="mono-num flex-1 overflow-x-auto rounded border border-emerald-500/30 bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)]">
+                  {revealedShareUrl}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void copyShareUrl()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)]"
+                >
+                  {copiedShare ? (
+                    <Check className="size-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="size-3.5" />
+                  )}
+                  {copiedShare ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {projectShareLinks.length > 0 && (
+            <div className="space-y-1.5">
+              {projectShareLinks.map((link) => (
+                <div
+                  key={link.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-[var(--wl-text)]">
+                      {link.label || 'Project Share Link'}
+                    </span>
+                    {link.hasPin && (
+                      <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] text-indigo-600 dark:text-indigo-300">
+                        PIN Protected
+                      </span>
+                    )}
+                    {link.revokedAt && (
+                      <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400">
+                        Revoked
+                      </span>
+                    )}
+                  </div>
+                  {!link.revokedAt && (
+                    <button
+                      type="button"
+                      onClick={() => void revokeShareLink(link.id)}
+                      className="rounded border border-red-500/30 px-2 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Project Stat Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">Open</p>
+          <p className="mono-num mt-1 text-2xl font-semibold text-[var(--wl-text)]">
+            {openTasks.length}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
+            Overdue
+          </p>
+          <p className="mono-num mt-1 text-2xl font-semibold text-red-600 dark:text-red-400">
+            {overdueCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
+            Needs Revision
+          </p>
+          <p className="mono-num mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+            {revisionCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">Done</p>
+          <p className="mono-num mt-1 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+            {doneCount}
+          </p>
+        </div>
+      </div>
+
+      {/* Filters & View Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-[var(--wl-muted)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter project tasks..."
+              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-3 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | '')}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="">All Priorities</option>
+            {TASK_PRIORITIES.map((prio) => (
+              <option key={prio} value={prio}>
+                {prio.toUpperCase()}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="inline-flex rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-0.5">
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition',
+              viewMode === 'list'
+                ? 'bg-[var(--wl-elevated)] text-[var(--wl-text)]'
+                : 'text-[var(--wl-muted)]',
+            )}
+          >
+            <List className="size-3.5" />
+            List
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('board')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition',
+              viewMode === 'board'
+                ? 'bg-[var(--wl-elevated)] text-[var(--wl-text)]'
+                : 'text-[var(--wl-muted)]',
+            )}
+          >
+            <LayoutGrid className="size-3.5" />
+            Board
+          </button>
+        </div>
+      </div>
+
+      {projectTasks.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] p-10 text-center">
+          <p className="text-sm font-medium text-[var(--wl-text)]">No tasks in {project.name} yet</p>
+          <p className="mt-1 text-xs text-[var(--wl-muted)]">
+            Add your first task to start tracking progress and revision rounds here.
+          </p>
+          <button
+            type="button"
+            onClick={() => openNewTask({ projectId: project.id })}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+          >
+            <Plus className="size-3.5" />
+            Add Task to {project.name}
+          </button>
+        </div>
+      ) : viewMode === 'list' ? (
+        <div className="overflow-x-auto rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)]">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--wl-border)] text-[11px] text-[var(--wl-muted)]">
+                <th className="px-4 py-2.5 font-medium">Task</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5 font-medium">Priority</th>
+                <th className="px-3 py-2.5 font-medium">Tags</th>
+                <th className="px-3 py-2.5 font-medium">Due</th>
+                <th className="px-4 py-2.5 text-right font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--wl-border)]">
+              {filteredTasks.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-xs text-[var(--wl-muted)]">
+                    No tasks match the current filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredTasks.map((task) => {
+                  const due = formatDueShort(task.dueAt);
+                  return (
+                    <tr key={task.id} className="hover:bg-[var(--wl-bg)]">
+                      <td className="px-4 py-2.5 font-medium text-[var(--wl-text)]">
+                        <button
+                          type="button"
+                          onClick={() => openTask(task.id)}
+                          className="inline-flex items-center gap-2 text-left hover:text-indigo-600 dark:hover:text-indigo-400"
+                        >
+                          <span>{task.title}</span>
+                          {task.currentRoundNumber > 0 && (
+                            <span className="mono-num rounded border border-[var(--wl-border)] px-1 text-[10px] text-[var(--wl-muted)]">
+                              v{task.currentRoundNumber}
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <StatusBadge status={task.status} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <PriorityText priority={task.priority} />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-wrap gap-1">
+                          {task.tags.map((tag) => (
+                            <TagPill key={tag.id} tag={tag} />
+                          ))}
+                        </div>
+                      </td>
+                      <td
+                        className={cn(
+                          'mono-num px-3 py-2.5 text-[11px]',
+                          due?.isOverdue && task.status !== 'done'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-[var(--wl-muted)]',
+                        )}
+                      >
+                        {due?.label ?? '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <select
+                            aria-label="Move status"
+                            value={task.status}
+                            onChange={(e) =>
+                              void updateTaskStatus(task.id, e.target.value as TaskStatus)
+                            }
+                            className="rounded border border-[var(--wl-border)] bg-[var(--wl-bg)] px-1.5 py-1 text-[11px] text-[var(--wl-muted)] outline-none"
+                          >
+                            {TASK_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {TASK_STATUS_LABELS[s]}
+                              </option>
+                            ))}
+                          </select>
+                          {task.status !== 'done' && (
+                            <button
+                              type="button"
+                              onClick={() => void updateTaskStatus(task.id, 'done')}
+                              className="inline-flex items-center gap-1 rounded border border-[var(--wl-border)] px-2 py-1 text-[11px] text-[var(--wl-muted)] hover:border-emerald-500/40 hover:text-emerald-600"
+                            >
+                              <CheckCircle2 className="size-3" />
+                              Done
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="flex gap-3 overflow-x-auto pb-4">
+          {TASK_STATUSES.map((status) => {
+            const colTasks = filteredTasks.filter((t) => t.status === status);
+            return (
+              <div
+                key={status}
+                className="flex w-72 shrink-0 flex-col rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--wl-text)]">
+                    {TASK_STATUS_LABELS[status]}
+                  </span>
+                  <span className="mono-num rounded bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--wl-muted)]">
+                    {colTasks.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {colTasks.map((task) => {
+                    const due = formatDueShort(task.dueAt);
+                    return (
+                      <div
+                        key={task.id}
+                        className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3 transition hover:border-indigo-500/40"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openTask(task.id)}
+                          className="w-full text-left"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-xs font-medium leading-snug text-[var(--wl-text)]">
+                              {task.title}
+                            </p>
+                            {task.currentRoundNumber > 0 && (
+                              <span className="mono-num shrink-0 rounded border border-[var(--wl-border)] px-1 text-[10px] text-[var(--wl-muted)]">
+                                v{task.currentRoundNumber}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
+                        {task.tags.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {task.tags.slice(0, 3).map((tag) => (
+                              <TagPill key={tag.id} tag={tag} />
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--wl-border)] pt-2">
+                          <div className="flex items-center gap-2">
+                            <PriorityText priority={task.priority} />
+                            {due && (
+                              <span
+                                className={cn(
+                                  'mono-num text-[10px]',
+                                  due.isOverdue && task.status !== 'done'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-[var(--wl-muted)]',
+                                )}
+                              >
+                                {due.label}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <select
+                              aria-label="Move status"
+                              value={task.status}
+                              onChange={(e) =>
+                                void updateTaskStatus(task.id, e.target.value as TaskStatus)
+                              }
+                              className="rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] text-[var(--wl-muted)] outline-none"
+                            >
+                              {TASK_STATUSES.map((s) => (
+                                <option key={s} value={s}>
+                                  {TASK_STATUS_LABELS[s]}
+                                </option>
+                              ))}
+                            </select>
+                            {task.status !== 'done' && (
+                              <button
+                                type="button"
+                                onClick={() => void updateTaskStatus(task.id, 'done')}
+                                title="Mark as Done"
+                                className="rounded p-1 text-[var(--wl-muted)] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"
+                              >
+                                <CheckCircle2 className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

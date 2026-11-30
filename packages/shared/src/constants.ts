@@ -37,8 +37,26 @@ export const TASK_SOURCES = [
 ] as const;
 export type TaskSource = (typeof TASK_SOURCES)[number];
 
-export const PROJECT_CATEGORIES = ['web_dev', 'bi', 'general'] as const;
-export type ProjectCategory = (typeof PROJECT_CATEGORIES)[number];
+export const PROJECT_CATEGORY_SUGGESTIONS = [
+  'General',
+  'Work',
+  'Client',
+  'Personal',
+  'Operations',
+] as const;
+
+const LEGACY_CATEGORY_LABELS: Record<string, string> = {
+  web_dev: 'Web Dev',
+  bi: 'BI',
+  general: 'General',
+};
+
+/** Normalize legacy slug categories into human-readable labels while keeping custom text intact. */
+export function formatProjectCategory(category: string | null | undefined): string {
+  const trimmed = category?.trim();
+  if (!trimmed) return 'General';
+  return LEGACY_CATEGORY_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
 
 export const REVISION_DECISIONS = ['pending', 'revision_requested', 'approved'] as const;
 export type RevisionDecision = (typeof REVISION_DECISIONS)[number];
@@ -88,11 +106,11 @@ export const ALLOWED_ATTACHMENT_MIME_TYPES = [
 export const MAX_ATTACHMENT_SIZE_BYTES = 15 * 1024 * 1024;
 
 export const DEFAULT_TAG_PRESETS = [
-  { name: 'Web Dev', color: '#4F46E5' },
-  { name: 'BI', color: '#0D9488' },
-  { name: 'Dashboard', color: '#0284C7' },
-  { name: 'Bug', color: '#DC2626' },
-  { name: 'Ad-hoc', color: '#D97706' },
+  { name: 'Priority', color: '#DC2626' },
+  { name: 'Follow-up', color: '#4F46E5' },
+  { name: 'Blocked', color: '#D97706' },
+  { name: 'Routine', color: '#0D9488' },
+  { name: 'Ad-hoc', color: '#0284C7' },
 ] as const;
 
 export const AI_FEEDBACK_RATINGS = ['up', 'down'] as const;

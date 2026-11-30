@@ -5,7 +5,6 @@ import {
   API_KEY_SCOPES,
   DEVICE_PLATFORMS,
   MAX_ATTACHMENT_SIZE_BYTES,
-  PROJECT_CATEGORIES,
   RECURRING_CADENCES,
   REVISION_DECISIONS,
   SHARE_LINK_SCOPES,
@@ -42,14 +41,34 @@ const optionalDateTimeSchema = z
 
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  category: z.enum(PROJECT_CATEGORIES).default('general'),
+  category: z.string().trim().min(1).max(40).default('General'),
   color: hexColorSchema.default('#4F46E5'),
 });
+
+export const updateProjectSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    category: z.string().trim().min(1).max(40).optional(),
+    color: hexColorSchema.optional(),
+    isArchived: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  });
 
 export const createTagSchema = z.object({
   name: z.string().trim().min(1).max(40),
   color: hexColorSchema.default('#4F46E5'),
 });
+
+export const updateTagSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40).optional(),
+    color: hexColorSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  });
 
 export const createTaskSchema = z.object({
   title: z.string().trim().min(1).max(200),
