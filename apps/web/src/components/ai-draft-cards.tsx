@@ -449,6 +449,12 @@ function RevisionItemsCard({
     setItems((prev) => prev.map((item, i) => (i === idx ? { ...item, content } : item)));
   }
 
+  function updateItemNote(idx: number, sourceNote: string) {
+    setItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, sourceNote: sourceNote || null } : item)),
+    );
+  }
+
   function removeItem(idx: number) {
     setItems((prev) => prev.filter((_, i) => i !== idx));
   }
@@ -460,13 +466,20 @@ function RevisionItemsCard({
   function hasEdits(cleanItems: Array<{ content: string; sourceNote: string | null }>): boolean {
     if (taskId !== (p.taskId ?? '') || targetStatus !== p.targetStatus) return true;
     if (cleanItems.length !== p.items.length) return true;
-    return cleanItems.some((item, idx) => item.content !== p.items[idx]?.content);
+    return cleanItems.some(
+      (item, idx) =>
+        item.content !== p.items[idx]?.content ||
+        (item.sourceNote ?? null) !== (p.items[idx]?.sourceNote ?? null),
+    );
   }
 
   async function handleApply(e: FormEvent) {
     e.preventDefault();
     const cleanItems = items
-      .map((item) => ({ content: item.content.trim(), sourceNote: item.sourceNote }))
+      .map((item) => ({
+        content: item.content.trim(),
+        sourceNote: item.sourceNote?.trim() || null,
+      }))
       .filter((item) => item.content.length > 0);
     if (!taskId || cleanItems.length === 0 || busy || appliedTaskId) return;
 
@@ -606,26 +619,36 @@ function RevisionItemsCard({
           </div>
 
           {items.map((item, idx) => (
-            <div key={idx} className="flex items-center gap-1.5">
-              <input
-                type="text"
-                required
+            <div key={idx} className="space-y-1">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  required
+                  disabled={Boolean(appliedTaskId)}
+                  value={item.content}
+                  onChange={(e) => updateItem(idx, e.target.value)}
+                  placeholder={`Revision point #${idx + 1}`}
+                  className="flex-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
+                />
+                {!appliedTaskId && items.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeItem(idx)}
+                    aria-label="Remove revision row"
+                    className="rounded p-1 text-[var(--wl-muted)] hover:text-red-500"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={2}
                 disabled={Boolean(appliedTaskId)}
-                value={item.content}
-                onChange={(e) => updateItem(idx, e.target.value)}
-                placeholder={`Revision point #${idx + 1}`}
-                className="flex-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
+                value={item.sourceNote ?? ''}
+                onChange={(e) => updateItemNote(idx, e.target.value)}
+                placeholder="Optional details / steps..."
+                className="w-full resize-y rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-[11px] text-[var(--wl-text)] outline-none focus:border-amber-500"
               />
-              {!appliedTaskId && items.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeItem(idx)}
-                  aria-label="Remove revision row"
-                  className="rounded p-1 text-[var(--wl-muted)] hover:text-red-500"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              )}
             </div>
           ))}
         </div>

@@ -40,7 +40,7 @@ export async function POST(
           revisionRoundId,
           taskId: round.taskId,
           content: parsed.data.content,
-          sourceNote: parsed.data.sourceNote ?? null,
+          sourceNote: parsed.data.sourceNote || null,
           createdBy: parsed.data.createdBy ?? 'owner',
         })
         .returning();

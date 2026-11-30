@@ -91,7 +91,18 @@ interface WorkspaceContextValue {
     roundId: string,
     payload: UpdateRevisionDecisionInput,
   ) => Promise<TaskDetailDto | null>;
-  addRevisionItem: (taskId: string, roundId: string, content: string) => Promise<void>;
+  addRevisionItem: (
+    taskId: string,
+    roundId: string,
+    content: string,
+    sourceNote?: string | null,
+  ) => Promise<void>;
+  updateRevisionItem: (
+    taskId: string,
+    roundId: string,
+    itemId: string,
+    patch: { content?: string; sourceNote?: string | null },
+  ) => Promise<void>;
   toggleRevisionItem: (
     taskId: string,
     roundId: string,
@@ -669,7 +680,8 @@ export function WorkspaceProvider({
   );
 
   const addRevisionItem = useCallback(
-    async (taskId: string, roundId: string, content: string) => {
+    async (taskId: string, roundId: string, content: string, sourceNote?: string | null) => {
+      const cleanNote = sourceNote?.trim() || null;
       if (initial.mode === 'preview') {
         const nowIso = new Date().toISOString();
         setDetailsCache((prev) => {
@@ -692,7 +704,7 @@ export function WorkspaceProvider({
                           revisionRoundId: roundId,
                           taskId,
                           content,
-                          sourceNote: null,
+                          sourceNote: cleanNote,
                           isResolved: false,
                           resolvedAt: null,
                           position: round.items.length,
@@ -723,7 +735,7 @@ export function WorkspaceProvider({
       const res = await fetch(`/api/v1/revisions/${roundId}/items`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, sourceNote: cleanNote }),
       });
       await parseApiJson(res);
       const refreshed = await loadTaskDetail(taskId);
@@ -732,6 +744,52 @@ export function WorkspaceProvider({
       }
     },
     [initial.mode, loadTaskDetail],
+  );
+
+  const updateRevisionItem = useCallback(
+    async (
+      taskId: string,
+      roundId: string,
+      itemId: string,
+      patch: { content?: string; sourceNote?: string | null },
+    ) => {
+      const normalizedPatch: { content?: string; sourceNote?: string | null } = {};
+      if (patch.content !== undefined) normalizedPatch.content = patch.content.trim();
+      if (patch.sourceNote !== undefined) {
+        normalizedPatch.sourceNote = patch.sourceNote?.trim() || null;
+      }
+
+      setDetailsCache((prev) => {
+        const detail = prev[taskId];
+        if (!detail) return prev;
+        return {
+          ...prev,
+          [taskId]: {
+            ...detail,
+            revisionRounds: detail.revisionRounds.map((round) =>
+              round.id === roundId
+                ? {
+                    ...round,
+                    items: round.items.map((item) =>
+                      item.id === itemId ? { ...item, ...normalizedPatch } : item,
+                    ),
+                  }
+                : round,
+            ),
+          },
+        };
+      });
+
+      if (initial.mode === 'live') {
+        const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(normalizedPatch),
+        });
+        await parseApiJson(res);
+      }
+    },
+    [initial.mode],
   );
 
   const toggleRevisionItem = useCallback(
@@ -1297,6 +1355,7 @@ export function WorkspaceProvider({
       submitRevisionRound,
       decideRevisionRound,
       addRevisionItem,
+      updateRevisionItem,
       toggleRevisionItem,
       deleteRevisionItem,
       uploadTaskAttachment,
@@ -1378,6 +1437,7 @@ export function WorkspaceProvider({
       unreadNotificationsCount,
       updateProject,
       updateRecurringRule,
+      updateRevisionItem,
       updateTag,
       updateTaskStatus,
       uploadTaskAttachment,

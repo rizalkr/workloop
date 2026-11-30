@@ -110,7 +110,7 @@ export const createRevisionRoundSchema = z.object({
     .array(
       z.object({
         content: z.string().trim().min(1).max(500),
-        sourceNote: z.string().trim().max(500).nullable().optional(),
+        sourceNote: z.string().trim().max(4000).nullable().optional(),
       }),
     )
     .max(50)
@@ -119,14 +119,14 @@ export const createRevisionRoundSchema = z.object({
 
 export const createRevisionItemSchema = z.object({
   content: z.string().trim().min(1).max(500),
-  sourceNote: z.string().trim().max(500).nullable().optional(),
+  sourceNote: z.string().trim().max(4000).nullable().optional(),
   createdBy: z.enum(['owner', 'ai_draft']).optional(),
 });
 
 export const updateRevisionItemSchema = z
   .object({
     content: z.string().trim().min(1).max(500).optional(),
-    sourceNote: z.string().trim().max(500).nullable().optional(),
+    sourceNote: z.string().trim().max(4000).nullable().optional(),
     isResolved: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
@@ -149,7 +149,7 @@ export const createApiKeySchema = z.object({
 
 const revisionItemDraftSchema = z.object({
   content: z.string().trim().min(1).max(500),
-  sourceNote: z.string().trim().max(500).nullable().optional(),
+  sourceNote: z.string().trim().max(4000).nullable().optional(),
 });
 
 export const updateRevisionDecisionSchema = z.object({

@@ -508,18 +508,24 @@ export function PublicReviewShare({ token }: { token: string }) {
                         </p>
                       )}
                       {round.items.length > 0 && (
-                        <ul className="mt-3 space-y-1 border-t border-[var(--wl-border)] pt-2.5 text-xs">
+                        <ul className="mt-3 space-y-1.5 border-t border-[var(--wl-border)] pt-2.5 text-xs">
                           {round.items.map((item) => (
-                            <li
-                              key={item.id}
-                              className={
-                                item.isResolved
-                                  ? 'text-[var(--wl-muted)] line-through'
-                                  : 'text-[var(--wl-text)]'
-                              }
-                            >
-                              {item.isResolved ? '[Resolved] ' : '- '}
-                              {item.content}
+                            <li key={item.id}>
+                              <span
+                                className={
+                                  item.isResolved
+                                    ? 'text-[var(--wl-muted)] line-through'
+                                    : 'text-[var(--wl-text)]'
+                                }
+                              >
+                                {item.isResolved ? '[Resolved] ' : '- '}
+                                {item.content}
+                              </span>
+                              {item.sourceNote && (
+                                <p className="mt-0.5 whitespace-pre-wrap pl-3 text-[11px] text-[var(--wl-muted)]">
+                                  {item.sourceNote}
+                                </p>
+                              )}
                             </li>
                           ))}
                         </ul>

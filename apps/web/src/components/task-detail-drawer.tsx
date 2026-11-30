@@ -16,6 +16,7 @@ import {
   GitCommitHorizontal,
   Link2,
   Paperclip,
+  Pencil,
   Plus,
   RotateCcw,
   Sparkles,
@@ -37,6 +38,7 @@ export function TaskDetailDrawer() {
     submitRevisionRound,
     decideRevisionRound,
     addRevisionItem,
+    updateRevisionItem,
     toggleRevisionItem,
     deleteRevisionItem,
     uploadTaskAttachment,
@@ -57,8 +59,13 @@ export function TaskDetailDrawer() {
   const [showRoundForm, setShowRoundForm] = useState(false);
   const [showSharePanel, setShowSharePanel] = useState(false);
   const [newItemText, setNewItemText] = useState('');
+  const [newItemNote, setNewItemNote] = useState('');
   const [reviseRoundId, setReviseRoundId] = useState<string | null>(null);
   const [reviseItemText, setReviseItemText] = useState('');
+  const [reviseItemNote, setReviseItemNote] = useState('');
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemContent, setEditItemContent] = useState('');
+  const [editItemNote, setEditItemNote] = useState('');
 
   // Share link form
   const [shareLabel, setShareLabel] = useState('');
@@ -89,6 +96,13 @@ export function TaskDetailDrawer() {
     setShowSharePanel(false);
     setRevealedShareUrl(null);
     setReviseRoundId(null);
+    setNewItemText('');
+    setNewItemNote('');
+    setReviseItemText('');
+    setReviseItemNote('');
+    setEditingItemId(null);
+    setEditItemContent('');
+    setEditItemNote('');
 
     loadTaskDetail(selectedTaskId)
       .then((res) => {
@@ -177,7 +191,12 @@ export function TaskDetailDrawer() {
     setFeedbackMsg(null);
     try {
       const items = reviseItemText.trim()
-        ? [{ content: reviseItemText.trim(), sourceNote: 'Owner review decision' }]
+        ? [
+            {
+              content: reviseItemText.trim(),
+              sourceNote: reviseItemNote.trim() || null,
+            },
+          ]
         : undefined;
       const updated = await decideRevisionRound(detail.id, roundId, {
         decision: 'revision_requested',
@@ -186,6 +205,7 @@ export function TaskDetailDrawer() {
       if (updated) setDetail(updated);
       setReviseRoundId(null);
       setReviseItemText('');
+      setReviseItemNote('');
     } catch (err) {
       setFeedbackMsg(err instanceof Error ? err.message : 'Failed to request revision');
     } finally {
@@ -197,10 +217,38 @@ export function TaskDetailDrawer() {
     e.preventDefault();
     if (!detail || !latestRound || !newItemText.trim()) return;
     const text = newItemText.trim();
+    const note = newItemNote.trim() || null;
     setNewItemText('');
-    await addRevisionItem(detail.id, latestRound.id, text);
+    setNewItemNote('');
+    await addRevisionItem(detail.id, latestRound.id, text, note);
     const refreshed = await loadTaskDetail(detail.id);
     if (refreshed) setDetail(refreshed);
+  }
+
+  function startEditItem(item: { id: string; content: string; sourceNote: string | null }) {
+    setEditingItemId(item.id);
+    setEditItemContent(item.content);
+    setEditItemNote(item.sourceNote ?? '');
+  }
+
+  async function handleSaveEditItem(e: FormEvent, roundId: string, itemId: string) {
+    e.preventDefault();
+    if (!detail || !editItemContent.trim()) return;
+    setBusy(true);
+    setFeedbackMsg(null);
+    try {
+      await updateRevisionItem(detail.id, roundId, itemId, {
+        content: editItemContent.trim(),
+        sourceNote: editItemNote.trim() || null,
+      });
+      const refreshed = await loadTaskDetail(detail.id);
+      if (refreshed) setDetail(refreshed);
+      setEditingItemId(null);
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to update checklist item');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleToggleItem(roundId: string, itemId: string, current: boolean) {
@@ -785,56 +833,124 @@ export function TaskDetailDrawer() {
                         {reviseRoundId === round.id && (
                           <form
                             onSubmit={(e) => void handleRequestRevisionDecision(e, round.id)}
-                            className="mt-2 flex items-center gap-2"
+                            className="mt-2 space-y-2 rounded-md border border-amber-500/30 bg-[var(--wl-surface)] p-2.5"
                           >
                             <input
                               type="text"
                               value={reviseItemText}
                               onChange={(e) => setReviseItemText(e.target.value)}
                               placeholder="Optional initial revision item..."
-                              className="flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
+                              className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
                             />
-                            <button
-                              type="submit"
-                              disabled={busy}
-                              className="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
-                            >
-                              Mark Revision Needed
-                            </button>
+                            <textarea
+                              rows={2}
+                              value={reviseItemNote}
+                              onChange={(e) => setReviseItemNote(e.target.value)}
+                              placeholder="Optional details / steps to fix..."
+                              className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="submit"
+                                disabled={busy}
+                                className="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                              >
+                                Mark Revision Needed
+                              </button>
+                            </div>
                           </form>
                         )}
 
                         {round.items.length > 0 && (
-                          <ul className="mt-3 space-y-1.5 border-t border-[var(--wl-border)] pt-2.5">
+                          <ul className="mt-3 space-y-2 border-t border-[var(--wl-border)] pt-2.5">
                             {round.items.map((item) => (
-                              <li key={item.id} className="flex items-start justify-between gap-2">
-                                <label className="flex flex-1 cursor-pointer items-start gap-2 text-xs">
-                                  <input
-                                    type="checkbox"
-                                    checked={item.isResolved}
-                                    onChange={() =>
-                                      void handleToggleItem(round.id, item.id, item.isResolved)
-                                    }
-                                    className="mt-0.5 size-3.5 rounded border-[var(--wl-border)] accent-indigo-600"
-                                  />
-                                  <span
-                                    className={cn(
-                                      item.isResolved
-                                        ? 'text-[var(--wl-muted)] line-through'
-                                        : 'text-[var(--wl-text)]',
-                                    )}
+                              <li key={item.id} className="rounded-md bg-[var(--wl-surface)]/50 px-2 py-1.5">
+                                {editingItemId === item.id ? (
+                                  <form
+                                    onSubmit={(e) => void handleSaveEditItem(e, round.id, item.id)}
+                                    className="space-y-1.5"
                                   >
-                                    {item.content}
-                                  </span>
-                                </label>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteItem(round.id, item.id)}
-                                  aria-label="Delete revision item"
-                                  className="text-[var(--wl-muted)] hover:text-red-500"
-                                >
-                                  <Trash2 className="size-3" />
-                                </button>
+                                    <input
+                                      type="text"
+                                      required
+                                      value={editItemContent}
+                                      onChange={(e) => setEditItemContent(e.target.value)}
+                                      placeholder="Checklist item title..."
+                                      className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                                    />
+                                    <textarea
+                                      rows={3}
+                                      value={editItemNote}
+                                      onChange={(e) => setEditItemNote(e.target.value)}
+                                      placeholder="Details / steps to do..."
+                                      className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                                    />
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingItemId(null)}
+                                        className="rounded-md border border-[var(--wl-border)] px-2 py-1 text-[11px] text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        disabled={busy || !editItemContent.trim()}
+                                        className="rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </form>
+                                ) : (
+                                  <div className="flex items-start justify-between gap-2">
+                                    <label className="flex flex-1 cursor-pointer items-start gap-2 text-xs">
+                                      <input
+                                        type="checkbox"
+                                        checked={item.isResolved}
+                                        onChange={() =>
+                                          void handleToggleItem(round.id, item.id, item.isResolved)
+                                        }
+                                        className="mt-0.5 size-3.5 shrink-0 rounded border-[var(--wl-border)] accent-indigo-600"
+                                      />
+                                      <div className="min-w-0 flex-1">
+                                        <span
+                                          className={cn(
+                                            'block',
+                                            item.isResolved
+                                              ? 'text-[var(--wl-muted)] line-through'
+                                              : 'text-[var(--wl-text)]',
+                                          )}
+                                        >
+                                          {item.content}
+                                        </span>
+                                        {item.sourceNote && (
+                                          <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-[var(--wl-muted)]">
+                                            {item.sourceNote}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </label>
+                                    <div className="flex shrink-0 items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditItem(item)}
+                                        aria-label="Edit revision item"
+                                        className="p-0.5 text-[var(--wl-muted)] hover:text-indigo-500"
+                                      >
+                                        <Pencil className="size-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeleteItem(round.id, item.id)}
+                                        aria-label="Delete revision item"
+                                        className="p-0.5 text-[var(--wl-muted)] hover:text-red-500"
+                                      >
+                                        <Trash2 className="size-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -843,22 +959,32 @@ export function TaskDetailDrawer() {
                         {idx === 0 && (
                           <form
                             onSubmit={handleAddChecklistItem}
-                            className="mt-3 flex items-center gap-2 border-t border-[var(--wl-border)] pt-2.5"
+                            className="mt-3 space-y-2 border-t border-[var(--wl-border)] pt-2.5"
                           >
                             <input
                               type="text"
                               value={newItemText}
                               onChange={(e) => setNewItemText(e.target.value)}
-                              placeholder="Log revision point from WhatsApp or meeting..."
-                              className="flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                              placeholder="Checklist item (e.g., Perbaiki profile armada)..."
+                              className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                             />
-                            <button
-                              type="submit"
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
-                            >
-                              <Plus className="size-3" />
-                              Add
-                            </button>
+                            <textarea
+                              rows={2}
+                              value={newItemNote}
+                              onChange={(e) => setNewItemNote(e.target.value)}
+                              placeholder="Optional details / what needs to be done..."
+                              className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="submit"
+                                disabled={!newItemText.trim()}
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-50"
+                              >
+                                <Plus className="size-3" />
+                                Add
+                              </button>
+                            </div>
                           </form>
                         )}
                       </div>

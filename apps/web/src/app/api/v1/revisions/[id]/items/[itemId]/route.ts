@@ -25,7 +25,7 @@ export async function PATCH(
 
     const patch: Record<string, unknown> = {};
     if (parsed.data.content !== undefined) patch.content = parsed.data.content;
-    if (parsed.data.sourceNote !== undefined) patch.sourceNote = parsed.data.sourceNote;
+    if (parsed.data.sourceNote !== undefined) patch.sourceNote = parsed.data.sourceNote || null;
     if (parsed.data.isResolved !== undefined) {
       patch.isResolved = parsed.data.isResolved;
       patch.resolvedAt = parsed.data.isResolved ? new Date() : null;
