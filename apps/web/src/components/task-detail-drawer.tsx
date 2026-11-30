@@ -23,8 +23,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from './task-badges';
 import { useWorkspace } from './workspace-context';
@@ -83,6 +84,38 @@ export function TaskDetailDrawer() {
 
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const backdropMouseDownRef = useRef(false);
+
+  useEscapeLayer(
+    'task-detail-edit-item',
+    Boolean(selectedTaskId && editingItemId),
+    ESCAPE_PRIORITY.DRAWER_SUBPANEL_HIGH,
+    () => setEditingItemId(null),
+  );
+  useEscapeLayer(
+    'task-detail-revise-round',
+    Boolean(selectedTaskId && reviseRoundId),
+    ESCAPE_PRIORITY.DRAWER_SUBPANEL_MED,
+    () => setReviseRoundId(null),
+  );
+  useEscapeLayer(
+    'task-detail-round-form',
+    Boolean(selectedTaskId && showRoundForm),
+    ESCAPE_PRIORITY.DRAWER_SUBPANEL_LOW,
+    () => setShowRoundForm(false),
+  );
+  useEscapeLayer(
+    'task-detail-share-panel',
+    Boolean(selectedTaskId && showSharePanel),
+    ESCAPE_PRIORITY.DRAWER_SHARE_PANEL,
+    () => setShowSharePanel(false),
+  );
+  useEscapeLayer(
+    'task-detail-drawer',
+    Boolean(selectedTaskId),
+    ESCAPE_PRIORITY.TASK_DRAWER,
+    closeTask,
+  );
 
   useEffect(() => {
     if (!selectedTaskId) {
@@ -432,6 +465,15 @@ export function TaskDetailDrawer() {
       role="dialog"
       aria-modal="true"
       aria-label={t.taskDetail.drawerAria}
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+          closeTask();
+        }
+        backdropMouseDownRef.current = false;
+      }}
     >
       <div className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--wl-border)] px-5 py-3.5">
@@ -469,8 +511,12 @@ export function TaskDetailDrawer() {
               type="button"
               onClick={closeTask}
               aria-label={t.taskDetail.closeDrawerAria}
-              className="rounded-md p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+              title={`${t.taskDetail.closeDrawerAria} (Esc)`}
+              className="inline-flex items-center gap-1.5 rounded-md p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
+              <kbd className="mono-num hidden rounded border border-[var(--wl-border)] bg-[var(--wl-bg)] px-1 py-0.5 text-[10px] font-medium sm:inline-block">
+                Esc
+              </kbd>
               <X className="size-4" />
             </button>
           </div>

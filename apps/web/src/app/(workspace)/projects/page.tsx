@@ -4,6 +4,7 @@ import { formatProjectCategory } from '@workloop/shared';
 import { Archive, ArchiveRestore, FolderKanban, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { useKeyboard } from '@/components/keyboard-provider';
 import { useLocale } from '@/components/locale-provider';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
@@ -12,6 +13,7 @@ export default function ProjectsPage() {
   const { projects, tasks, openNewProject, openEditProject, updateProject, deleteProject } =
     useWorkspace();
   const { t } = useLocale();
+  const { singleKeyEnabled } = useKeyboard();
 
   const [filter, setFilter] = useState<'active' | 'archived'>('active');
   const [search, setSearch] = useState('');
@@ -122,8 +124,16 @@ export default function ProjectsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.projects.filterPlaceholder}
-            className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-3 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+            className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-8 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
           />
+          {singleKeyEnabled && search === '' && (
+            <kbd
+              aria-hidden="true"
+              className="mono-num pointer-events-none absolute top-1.5 right-2 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]"
+            >
+              /
+            </kbd>
+          )}
         </div>
       </div>
 

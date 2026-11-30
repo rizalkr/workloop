@@ -8,6 +8,7 @@ import {
 } from '@workloop/shared';
 import { CheckCircle2, LayoutGrid, List, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useKeyboard } from '@/components/keyboard-provider';
 import { useLocale } from '@/components/locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
@@ -16,6 +17,7 @@ import { cn } from '@/lib/cn';
 export default function BoardPage() {
   const { tasks, projects, tags, openTask, updateTaskStatus } = useWorkspace();
   const { t, dateLocale } = useLocale();
+  const { singleKeyEnabled } = useKeyboard();
 
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [search, setSearch] = useState('');
@@ -86,8 +88,16 @@ export default function BoardPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.board.filterPlaceholder}
-            className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-3 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+            className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-8 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
           />
+          {singleKeyEnabled && search === '' && (
+            <kbd
+              aria-hidden="true"
+              className="mono-num pointer-events-none absolute top-1.5 right-2 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]"
+            >
+              /
+            </kbd>
+          )}
         </div>
 
         <select

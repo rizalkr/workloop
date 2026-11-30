@@ -2,8 +2,9 @@
 
 import { TASK_PRIORITIES, type TaskPriority } from '@workloop/shared';
 import { Plus, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
@@ -32,6 +33,15 @@ export function NewTaskModal() {
   const [inlineProjectName, setInlineProjectName] = useState('');
   const [inlineProjectColor, setInlineProjectColor] = useState('#4F46E5');
   const [creatingProject, setCreatingProject] = useState(false);
+  const backdropMouseDownRef = useRef(false);
+
+  useEscapeLayer(
+    'new-task-inline-project',
+    isNewTaskOpen && showInlineProject,
+    ESCAPE_PRIORITY.MODAL_SUBPANEL,
+    () => setShowInlineProject(false),
+  );
+  useEscapeLayer('new-task-modal', isNewTaskOpen, ESCAPE_PRIORITY.MODAL, closeNewTask);
 
   useEffect(() => {
     if (!isNewTaskOpen) return;
@@ -103,10 +113,19 @@ export function NewTaskModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-task-title"
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+          closeNewTask();
+        }
+        backdropMouseDownRef.current = false;
+      }}
     >
       <div className="w-full max-w-lg rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5 shadow-xl">
         <div className="mb-4 flex items-center justify-between border-b border-[var(--wl-border)] pb-3">
@@ -117,6 +136,7 @@ export function NewTaskModal() {
             type="button"
             onClick={closeNewTask}
             aria-label={t.newTaskModal.closeModalAria}
+            title={`${t.newTaskModal.closeModalAria} (Esc)`}
             className="rounded-md p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
           >
             <X className="size-4" />

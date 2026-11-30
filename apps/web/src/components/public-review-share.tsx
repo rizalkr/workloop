@@ -18,7 +18,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { triggerFormSubmitOnModEnter } from '@/lib/keyboard';
 import { useLocale } from './locale-provider';
 import { PriorityText, StatusBadge } from './task-badges';
 
@@ -60,6 +61,21 @@ export function PublicReviewShare({ token }: { token: string }) {
     filename: string;
     mimeType: string;
   } | null>(null);
+  const backdropMouseDownRef = useRef(false);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape' && lightbox) {
+        e.preventDefault();
+        setLightbox(null);
+        return;
+      }
+      triggerFormSubmitOnModEnter(e);
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightbox]);
 
   const loadReview = useCallback(async () => {
     setLoading(true);
@@ -559,6 +575,15 @@ export function PublicReviewShare({ token }: { token: string }) {
           role="dialog"
           aria-modal="true"
           aria-label={t.publicShare.openPreview}
+          onMouseDown={(e) => {
+            backdropMouseDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+              setLightbox(null);
+            }
+            backdropMouseDownRef.current = false;
+          }}
         >
           <div className="max-h-[90vh] max-w-4xl overflow-hidden rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--wl-border)] px-4 py-2.5">

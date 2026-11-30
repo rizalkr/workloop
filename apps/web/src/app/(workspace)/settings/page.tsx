@@ -12,6 +12,7 @@ import {
   Check,
   Copy,
   FolderKanban,
+  Keyboard,
   KeyRound,
   Languages,
   Link2,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ESCAPE_PRIORITY, useEscapeLayer, useKeyboard } from '@/components/keyboard-provider';
 import { useLocale } from '@/components/locale-provider';
 import { useTheme, type ThemeMode } from '@/components/theme-provider';
 import { useWorkspace } from '@/components/workspace-context';
@@ -34,6 +36,7 @@ type SettingsTab = 'general' | 'notifications' | 'sharing' | 'developer';
 export default function SettingsPage() {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const { locale, setLocale, t } = useLocale();
+  const { singleKeyEnabled, setSingleKeyEnabled, openShortcutsHelp } = useKeyboard();
   const {
     mode: workspaceMode,
     projects,
@@ -72,6 +75,13 @@ export default function SettingsPage() {
   const [editTagName, setEditTagName] = useState('');
   const [editTagColor, setEditTagColor] = useState('#4F46E5');
   const [savingTag, setSavingTag] = useState(false);
+
+  useEscapeLayer(
+    'settings-edit-tag',
+    Boolean(editingTagId),
+    ESCAPE_PRIORITY.PAGE_PANEL,
+    () => setEditingTagId(null),
+  );
 
   // Project share link form
   const [shareProjectId, setShareProjectId] = useState('');
@@ -340,6 +350,58 @@ export default function SettingsPage() {
                   </button>
                 ))}
               </div>
+            </div>
+          </section>
+
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+            <div className="min-w-[220px] flex-1">
+              <div className="flex items-center gap-2">
+                <Keyboard className="size-4 text-indigo-500" />
+                <h2 className="text-sm font-semibold text-[var(--wl-text)]">
+                  {t.shortcuts.settingsTitle}
+                </h2>
+              </div>
+              <p className="mt-1 text-xs font-medium text-[var(--wl-text)]">
+                {t.shortcuts.singleKeyLabel}
+              </p>
+              <p className="mt-0.5 text-xs text-[var(--wl-muted)]">
+                {t.shortcuts.singleKeyDescription}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex gap-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setSingleKeyEnabled(true)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition',
+                    singleKeyEnabled
+                      ? 'bg-indigo-600/15 text-indigo-600 dark:text-indigo-300'
+                      : 'text-[var(--wl-muted)] hover:text-[var(--wl-text)]',
+                  )}
+                >
+                  {t.shortcuts.enabled}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSingleKeyEnabled(false)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition',
+                    !singleKeyEnabled
+                      ? 'bg-indigo-600/15 text-indigo-600 dark:text-indigo-300'
+                      : 'text-[var(--wl-muted)] hover:text-[var(--wl-text)]',
+                  )}
+                >
+                  {t.shortcuts.disabled}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={openShortcutsHelp}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:border-indigo-500/40"
+              >
+                {t.shortcuts.viewAllShortcuts}
+              </button>
             </div>
           </section>
 

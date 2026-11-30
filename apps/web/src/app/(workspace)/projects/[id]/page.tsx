@@ -26,6 +26,7 @@ import {
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
+import { ESCAPE_PRIORITY, useEscapeLayer, useKeyboard } from '@/components/keyboard-provider';
 import { useLocale } from '@/components/locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
@@ -36,6 +37,7 @@ export default function ProjectDetailPage() {
   const router = useRouter();
   const projectId = params?.id ?? '';
   const { t, dateLocale } = useLocale();
+  const { singleKeyEnabled } = useKeyboard();
 
   const {
     projects,
@@ -67,6 +69,13 @@ export default function ProjectDetailPage() {
   const [shareExpiryDays, setShareExpiryDays] = useState('30');
   const [revealedShareUrl, setRevealedShareUrl] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+
+  useEscapeLayer(
+    'project-share-panel',
+    shareOpen,
+    ESCAPE_PRIORITY.PAGE_PANEL,
+    () => setShareOpen(false),
+  );
 
   const projectTasks = useMemo(
     () => tasks.filter((task) => task.projectId === projectId),
@@ -449,8 +458,16 @@ export default function ProjectDetailPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t.projects.filterTasksPlaceholder}
-              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-3 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-8 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
+            {singleKeyEnabled && search === '' && (
+              <kbd
+                aria-hidden="true"
+                className="mono-num pointer-events-none absolute top-1.5 right-2 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]"
+              >
+                /
+              </kbd>
+            )}
           </div>
 
           <select

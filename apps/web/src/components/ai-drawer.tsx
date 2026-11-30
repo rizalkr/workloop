@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { parseSSEFrames } from '@/lib/ai/stream-utils';
 import { cn } from '@/lib/cn';
 import { AiDraftCardList } from './ai-draft-cards';
+import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
@@ -44,7 +45,6 @@ export function AiDrawer() {
   const {
     mode,
     isAiDrawerOpen,
-    openAiDrawer,
     closeAiDrawer,
     aiDraftPrompt,
     consumeAiDraftPrompt,
@@ -61,6 +61,9 @@ export function AiDrawer() {
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const backdropMouseDownRef = useRef(false);
+
+  useEscapeLayer('ai-drawer', isAiDrawerOpen, ESCAPE_PRIORITY.AI_DRAWER, closeAiDrawer);
 
   const fetchHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -98,18 +101,6 @@ export function AiDrawer() {
       consumeAiDraftPrompt();
     }
   }, [isAiDrawerOpen, aiDraftPrompt, consumeAiDraftPrompt]);
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
-        e.preventDefault();
-        if (isAiDrawerOpen) closeAiDrawer();
-        else openAiDrawer();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAiDrawerOpen, openAiDrawer, closeAiDrawer]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -346,10 +337,19 @@ export function AiDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[55] flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={t.ai.drawerAria}
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+          closeAiDrawer();
+        }
+        backdropMouseDownRef.current = false;
+      }}
     >
       <div className="flex h-full w-full max-w-xl flex-col border-l border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--wl-border)] px-4 py-3">
@@ -407,6 +407,7 @@ export function AiDrawer() {
               type="button"
               onClick={closeAiDrawer}
               aria-label={t.ai.closeAria}
+              title={`${t.ai.closeAria} (Esc)`}
               className="rounded-lg border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <X className="size-4" />

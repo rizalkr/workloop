@@ -7,6 +7,7 @@ import {
 } from '@workloop/shared';
 import { CheckCircle2, Layers, Lock, Send, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { triggerFormSubmitOnModEnter } from '@/lib/keyboard';
 import { useLocale } from './locale-provider';
 import { StatusBadge } from './task-badges';
 
@@ -73,6 +74,14 @@ export function PublicProjectShare({ token }: { token: string }) {
   useEffect(() => {
     void loadShare();
   }, [loadShare]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      triggerFormSubmitOnModEnter(e);
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   async function handleVerifyPin(e: FormEvent) {
     e.preventDefault();

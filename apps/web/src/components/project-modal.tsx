@@ -2,8 +2,9 @@
 
 import { formatProjectCategory, PROJECT_CATEGORY_SUGGESTIONS } from '@workloop/shared';
 import { X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
@@ -24,6 +25,9 @@ export function ProjectModal() {
   const [color, setColor] = useState('#4F46E5');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const backdropMouseDownRef = useRef(false);
+
+  useEscapeLayer('project-modal', isProjectModalOpen, ESCAPE_PRIORITY.MODAL, closeProjectModal);
 
   useEffect(() => {
     if (!isProjectModalOpen) return;
@@ -78,10 +82,19 @@ export function ProjectModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="project-modal-title"
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+          closeProjectModal();
+        }
+        backdropMouseDownRef.current = false;
+      }}
     >
       <div className="w-full max-w-md rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5 shadow-xl">
         <div className="mb-4 flex items-center justify-between border-b border-[var(--wl-border)] pb-3">
@@ -92,6 +105,7 @@ export function ProjectModal() {
             type="button"
             onClick={closeProjectModal}
             aria-label={t.projectModal.closeModalAria}
+            title={`${t.projectModal.closeModalAria} (Esc)`}
             className="rounded-md p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
           >
             <X className="size-4" />

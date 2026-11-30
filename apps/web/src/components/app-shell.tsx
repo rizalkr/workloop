@@ -9,23 +9,28 @@ import {
   CheckSquare,
   FolderKanban,
   Kanban,
+  Keyboard,
   Layers,
   LogOut,
   Moon,
   Plus,
+  Search,
   Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 import { AiDrawer } from './ai-drawer';
+import { CommandPalette } from './command-palette';
+import { ESCAPE_PRIORITY, useEscapeLayer, useKeyboard } from './keyboard-provider';
 import { useLocale } from './locale-provider';
 import { NewTaskModal } from './new-task-modal';
 import { ProjectModal } from './project-modal';
+import { ShortcutsHelpModal } from './shortcuts-help-modal';
 import { TaskDetailDrawer } from './task-detail-drawer';
 import { useTheme } from './theme-provider';
 import { useWorkspace } from './workspace-context';
@@ -35,6 +40,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { locale, toggleLocale, t } = useLocale();
+  const {
+    openCommandPalette,
+    openShortcutsHelp,
+    modKeyLabel,
+    singleKeyEnabled,
+  } = useKeyboard();
   const {
     mode,
     userEmail,
@@ -62,6 +73,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   const activeProjects = projects.filter((p) => !p.isArchived);
 
   const [bellOpen, setBellOpen] = useState(false);
+  const bellContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEscapeLayer('notifications-bell', bellOpen, ESCAPE_PRIORITY.POPOVER, () => setBellOpen(false));
+
+  useEffect(() => {
+    if (!bellOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      if (
+        bellContainerRef.current &&
+        e.target instanceof Node &&
+        !bellContainerRef.current.contains(e.target)
+      ) {
+        setBellOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [bellOpen]);
 
   async function handleSignOut() {
     if (!isSupabaseClientConfigured()) return;
@@ -159,7 +188,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={openNewProject}
               aria-label={t.nav.newProjectTitle}
-              title={t.nav.newProjectTitle}
+              title={singleKeyEnabled ? `${t.nav.newProjectTitle} (P)` : t.nav.newProjectTitle}
               className="rounded p-0.5 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <Plus className="size-3.5" />
@@ -241,88 +270,114 @@ export function AppShell({ children }: { children: ReactNode }) {
             {mode === 'preview' ? t.nav.previewBanner : t.nav.personalWorkspace}
           </p>
 
-          <div className="relative flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setBellOpen((prev) => !prev)}
-              aria-label={t.nav.notificationsBellLabel}
-              className="relative inline-flex items-center justify-center rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-2 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+              onClick={openCommandPalette}
+              aria-label={t.shortcuts.paletteTitle}
+              title={`${t.shortcuts.paletteTitle} (${modKeyLabel}+K)`}
+              className="inline-flex items-center gap-2 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
-              <Bell className="size-4" />
-              {unreadNotificationsCount > 0 && (
-                <span className="mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-semibold text-white">
-                  {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
-                </span>
-              )}
+              <Search className="size-3.5 shrink-0" />
+              <span className="hidden md:inline">{t.shortcuts.openPalette}</span>
+              <kbd className="mono-num hidden rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] font-medium text-[var(--wl-muted)] sm:inline-block">
+                {modKeyLabel} K
+              </kbd>
             </button>
 
-            {bellOpen && (
-              <div className="absolute top-11 right-0 z-40 w-80 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3 shadow-xl sm:w-96">
-                <div className="mb-2 flex items-center justify-between border-b border-[var(--wl-border)] pb-2">
-                  <span className="text-xs font-semibold text-[var(--wl-text)]">
-                    {t.nav.notificationsCount(unreadNotificationsCount)}
+            <button
+              type="button"
+              onClick={openShortcutsHelp}
+              aria-label={t.shortcuts.helpButtonAria}
+              title={t.shortcuts.helpButtonAria}
+              className="inline-flex items-center justify-center rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-2 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              <Keyboard className="size-4" />
+            </button>
+
+            <div ref={bellContainerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setBellOpen((prev) => !prev)}
+                aria-label={t.nav.notificationsBellLabel}
+                className="relative inline-flex items-center justify-center rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-2 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+              >
+                <Bell className="size-4" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="mono-num absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-semibold text-white">
+                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                   </span>
-                  {unreadNotificationsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void markNotificationsRead()}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
-                    >
-                      <CheckCheck className="size-3" />
-                      {t.nav.markAllRead}
-                    </button>
-                  )}
-                </div>
-
-                {notifications.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-[var(--wl-muted)]">
-                    {t.nav.noNotificationsYet}
-                  </p>
-                ) : (
-                  <div className="max-h-72 space-y-1.5 overflow-y-auto">
-                    {notifications.slice(0, 6).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => void handleNotificationClick(item)}
-                        className={cn(
-                          'block w-full rounded-lg border px-3 py-2 text-left text-xs transition',
-                          item.isRead
-                            ? 'border-[var(--wl-border)] bg-[var(--wl-bg)] opacity-75 hover:opacity-100'
-                            : 'border-indigo-500/30 bg-indigo-500/5 hover:border-indigo-500/60',
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-[var(--wl-text)]">{item.title}</span>
-                          {!item.isRead && (
-                            <span className="size-1.5 shrink-0 rounded-full bg-indigo-600" />
-                          )}
-                        </div>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--wl-muted)]">
-                          {item.body}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
                 )}
+              </button>
 
-                <div className="mt-2 border-t border-[var(--wl-border)] pt-2 text-right">
-                  <Link
-                    href="/notifications"
-                    onClick={() => setBellOpen(false)}
-                    className="text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
-                  >
-                    {t.nav.viewAllNotifications}
-                  </Link>
+              {bellOpen && (
+                <div className="absolute top-11 right-0 z-40 w-80 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3 shadow-xl sm:w-96">
+                  <div className="mb-2 flex items-center justify-between border-b border-[var(--wl-border)] pb-2">
+                    <span className="text-xs font-semibold text-[var(--wl-text)]">
+                      {t.nav.notificationsCount(unreadNotificationsCount)}
+                    </span>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void markNotificationsRead()}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        <CheckCheck className="size-3" />
+                        {t.nav.markAllRead}
+                      </button>
+                    )}
+                  </div>
+
+                  {notifications.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[var(--wl-muted)]">
+                      {t.nav.noNotificationsYet}
+                    </p>
+                  ) : (
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto">
+                      {notifications.slice(0, 6).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => void handleNotificationClick(item)}
+                          className={cn(
+                            'block w-full rounded-lg border px-3 py-2 text-left text-xs transition',
+                            item.isRead
+                              ? 'border-[var(--wl-border)] bg-[var(--wl-bg)] opacity-75 hover:opacity-100'
+                              : 'border-indigo-500/30 bg-indigo-500/5 hover:border-indigo-500/60',
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-[var(--wl-text)]">{item.title}</span>
+                            {!item.isRead && (
+                              <span className="size-1.5 shrink-0 rounded-full bg-indigo-600" />
+                            )}
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--wl-muted)]">
+                            {item.body}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-2 border-t border-[var(--wl-border)] pt-2 text-right">
+                    <Link
+                      href="/notifications"
+                      onClick={() => setBellOpen(false)}
+                      className="text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                    >
+                      {t.nav.viewAllNotifications}
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <button
               type="button"
               onClick={() => openAiDrawer()}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 dark:text-indigo-300"
-              title={t.nav.aiTooltip}
+              title={`${t.nav.aiTooltip} (${modKeyLabel}+J)`}
             >
               <Sparkles className="size-3.5" />
               <span className="hidden sm:inline">Workloop AI</span>
@@ -331,10 +386,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => openNewTask()}
+              title={singleKeyEnabled ? `${t.nav.newTask} (N)` : t.nav.newTask}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
             >
               <Plus className="size-3.5" />
-              {t.nav.newTask}
+              <span>{t.nav.newTask}</span>
+              {singleKeyEnabled && (
+                <kbd className="mono-num hidden rounded border border-white/25 bg-white/15 px-1 py-0.5 text-[10px] font-medium text-white sm:inline-block">
+                  N
+                </kbd>
+              )}
             </button>
           </div>
         </header>
@@ -346,6 +407,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ProjectModal />
       <TaskDetailDrawer />
       <AiDrawer />
+      <CommandPalette />
+      <ShortcutsHelpModal />
     </div>
   );
 }
