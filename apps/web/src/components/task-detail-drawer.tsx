@@ -218,11 +218,16 @@ export function TaskDetailDrawer() {
     if (!detail || !latestRound || !newItemText.trim()) return;
     const text = newItemText.trim();
     const note = newItemNote.trim() || null;
-    setNewItemText('');
-    setNewItemNote('');
-    await addRevisionItem(detail.id, latestRound.id, text, note);
-    const refreshed = await loadTaskDetail(detail.id);
-    if (refreshed) setDetail(refreshed);
+    setFeedbackMsg(null);
+    try {
+      await addRevisionItem(detail.id, latestRound.id, text, note);
+      const refreshed = await loadTaskDetail(detail.id);
+      if (refreshed) setDetail(refreshed);
+      setNewItemText('');
+      setNewItemNote('');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to add checklist item');
+    }
   }
 
   function startEditItem(item: { id: string; content: string; sourceNote: string | null }) {
@@ -253,16 +258,70 @@ export function TaskDetailDrawer() {
 
   async function handleToggleItem(roundId: string, itemId: string, current: boolean) {
     if (!detail) return;
-    await toggleRevisionItem(detail.id, roundId, itemId, !current);
-    const refreshed = await loadTaskDetail(detail.id);
-    if (refreshed) setDetail(refreshed);
+    const nextResolved = !current;
+    const nowIso = new Date().toISOString();
+    const prevResolvedAt =
+      detail.revisionRounds
+        .find((r) => r.id === roundId)
+        ?.items.find((i) => i.id === itemId)?.resolvedAt ?? null;
+    setFeedbackMsg(null);
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            revisionRounds: prev.revisionRounds.map((round) =>
+              round.id === roundId
+                ? {
+                    ...round,
+                    items: round.items.map((item) =>
+                      item.id === itemId
+                        ? { ...item, isResolved: nextResolved, resolvedAt: nextResolved ? nowIso : null }
+                        : item,
+                    ),
+                  }
+                : round,
+            ),
+          }
+        : prev,
+    );
+    try {
+      await toggleRevisionItem(detail.id, roundId, itemId, nextResolved);
+      const refreshed = await loadTaskDetail(detail.id);
+      if (refreshed) setDetail(refreshed);
+    } catch (err) {
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              revisionRounds: prev.revisionRounds.map((round) =>
+                round.id === roundId
+                  ? {
+                      ...round,
+                      items: round.items.map((item) =>
+                        item.id === itemId
+                          ? { ...item, isResolved: current, resolvedAt: prevResolvedAt }
+                          : item,
+                      ),
+                    }
+                  : round,
+              ),
+            }
+          : prev,
+      );
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to update checklist item');
+    }
   }
 
   async function handleDeleteItem(roundId: string, itemId: string) {
     if (!detail) return;
-    await deleteRevisionItem(detail.id, roundId, itemId);
-    const refreshed = await loadTaskDetail(detail.id);
-    if (refreshed) setDetail(refreshed);
+    setFeedbackMsg(null);
+    try {
+      await deleteRevisionItem(detail.id, roundId, itemId);
+      const refreshed = await loadTaskDetail(detail.id);
+      if (refreshed) setDetail(refreshed);
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to delete checklist item');
+    }
   }
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
@@ -904,33 +963,35 @@ export function TaskDetailDrawer() {
                                   </form>
                                 ) : (
                                   <div className="flex items-start justify-between gap-2">
-                                    <label className="flex flex-1 cursor-pointer items-start gap-2 text-xs">
+                                    <div className="flex min-w-0 flex-1 items-start gap-2 text-xs">
                                       <input
+                                        id={`rev-item-${item.id}`}
                                         type="checkbox"
                                         checked={item.isResolved}
                                         onChange={() =>
                                           void handleToggleItem(round.id, item.id, item.isResolved)
                                         }
-                                        className="mt-0.5 size-3.5 shrink-0 rounded border-[var(--wl-border)] accent-indigo-600"
+                                        className="mt-0.5 size-3.5 shrink-0 cursor-pointer rounded border-[var(--wl-border)] accent-indigo-600"
                                       />
                                       <div className="min-w-0 flex-1">
-                                        <span
+                                        <label
+                                          htmlFor={`rev-item-${item.id}`}
                                           className={cn(
-                                            'block',
+                                            'block cursor-pointer',
                                             item.isResolved
                                               ? 'text-[var(--wl-muted)] line-through'
                                               : 'text-[var(--wl-text)]',
                                           )}
                                         >
                                           {item.content}
-                                        </span>
+                                        </label>
                                         {item.sourceNote && (
                                           <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-[var(--wl-muted)]">
                                             {item.sourceNote}
                                           </p>
                                         )}
                                       </div>
-                                    </label>
+                                    </div>
                                     <div className="flex shrink-0 items-center gap-1">
                                       <button
                                         type="button"

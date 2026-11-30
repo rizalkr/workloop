@@ -29,6 +29,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -172,8 +173,12 @@ export function WorkspaceProvider({
   );
   const [shareLinks, setShareLinks] = useState<ShareLinkDto[]>(initial.shareLinks);
   const [deviceTokens, setDeviceTokens] = useState<DeviceTokenDto[]>(initial.deviceTokens);
-  const [detailsCache, setDetailsCache] = useState<Record<string, TaskDetailDto>>(
-    initial.demoTaskDetails,
+  const detailsCacheRef = useRef<Record<string, TaskDetailDto>>(initial.demoTaskDetails);
+  const setDetailsCache = useCallback(
+    (updater: (prev: Record<string, TaskDetailDto>) => Record<string, TaskDetailDto>) => {
+      detailsCacheRef.current = updater(detailsCacheRef.current);
+    },
+    [],
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
@@ -230,14 +235,14 @@ export function WorkspaceProvider({
   const loadTaskDetail = useCallback(
     async (taskId: string): Promise<TaskDetailDto | null> => {
       if (initial.mode === 'preview') {
-        return detailsCache[taskId] ?? null;
+        return detailsCacheRef.current[taskId] ?? null;
       }
       const res = await fetch(`/api/v1/tasks/${taskId}`);
       const detail = await parseApiJson<TaskDetailDto>(res);
       setDetailsCache((prev) => ({ ...prev, [taskId]: detail }));
       return detail;
     },
-    [detailsCache, initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const createTask = useCallback(
@@ -285,7 +290,7 @@ export function WorkspaceProvider({
       setDetailsCache((prev) => ({ ...prev, [detail.id]: detail }));
       return detail;
     },
-    [initial.mode, projects, tags, tasks.length],
+    [initial.mode, projects, setDetailsCache, tags, tasks.length],
   );
 
   const updateTaskStatus = useCallback(
@@ -326,7 +331,7 @@ export function WorkspaceProvider({
         await parseApiJson(res);
       }
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const createTag = useCallback(
@@ -367,7 +372,7 @@ export function WorkspaceProvider({
         await parseApiJson(res);
       }
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const updateTag = useCallback(
@@ -411,7 +416,7 @@ export function WorkspaceProvider({
       });
       return savedTag;
     },
-    [initial.mode, tags],
+    [initial.mode, setDetailsCache, tags],
   );
 
   const createProject = useCallback(
@@ -492,7 +497,7 @@ export function WorkspaceProvider({
 
       return saved;
     },
-    [initial.mode, projects],
+    [initial.mode, projects, setDetailsCache],
   );
 
   const deleteProject = useCallback(
@@ -525,7 +530,7 @@ export function WorkspaceProvider({
       );
       setShareLinks((prev) => prev.filter((l) => l.projectId !== projectId));
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const submitRevisionRound = useCallback(
@@ -539,7 +544,7 @@ export function WorkspaceProvider({
       },
     ): Promise<TaskDetailDto | null> => {
       if (initial.mode === 'preview') {
-        const existing = detailsCache[taskId];
+        const existing = detailsCacheRef.current[taskId];
         if (!existing) return null;
         const nextVersion = existing.currentRoundNumber + 1;
         const nowIso = new Date().toISOString();
@@ -608,7 +613,7 @@ export function WorkspaceProvider({
       }
       return refreshed;
     },
-    [detailsCache, initial.mode, loadTaskDetail],
+    [initial.mode, loadTaskDetail, setDetailsCache],
   );
 
   const decideRevisionRound = useCallback(
@@ -618,7 +623,7 @@ export function WorkspaceProvider({
       payload: UpdateRevisionDecisionInput,
     ): Promise<TaskDetailDto | null> => {
       if (initial.mode === 'preview') {
-        const existing = detailsCache[taskId];
+        const existing = detailsCacheRef.current[taskId];
         if (!existing) return null;
         const nowIso = new Date().toISOString();
         let nextStatus: TaskStatus = 'ready_for_review';
@@ -676,7 +681,7 @@ export function WorkspaceProvider({
       }
       return refreshed;
     },
-    [detailsCache, initial.mode, loadTaskDetail],
+    [initial.mode, loadTaskDetail, setDetailsCache],
   );
 
   const addRevisionItem = useCallback(
@@ -743,7 +748,7 @@ export function WorkspaceProvider({
         setTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
       }
     },
-    [initial.mode, loadTaskDetail],
+    [initial.mode, loadTaskDetail, setDetailsCache],
   );
 
   const updateRevisionItem = useCallback(
@@ -789,34 +794,50 @@ export function WorkspaceProvider({
         await parseApiJson(res);
       }
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const toggleRevisionItem = useCallback(
     async (taskId: string, roundId: string, itemId: string, isResolved: boolean) => {
       const nowIso = new Date().toISOString();
+      let nextOpenCount: number | null = null;
       setDetailsCache((prev) => {
         const detail = prev[taskId];
         if (!detail) return prev;
+        const updatedRounds = detail.revisionRounds.map((round) =>
+          round.id === roundId
+            ? {
+                ...round,
+                items: round.items.map((item) =>
+                  item.id === itemId
+                    ? { ...item, isResolved, resolvedAt: isResolved ? nowIso : null }
+                    : item,
+                ),
+              }
+            : round,
+        );
+        nextOpenCount = updatedRounds.reduce(
+          (sum, round) => sum + round.items.filter((item) => !item.isResolved).length,
+          0,
+        );
         return {
           ...prev,
           [taskId]: {
             ...detail,
-            revisionRounds: detail.revisionRounds.map((round) =>
-              round.id === roundId
-                ? {
-                    ...round,
-                    items: round.items.map((item) =>
-                      item.id === itemId
-                        ? { ...item, isResolved, resolvedAt: isResolved ? nowIso : null }
-                        : item,
-                    ),
-                  }
-                : round,
-            ),
+            openRevisionItemsCount: nextOpenCount,
+            revisionRounds: updatedRounds,
           },
         };
       });
+
+      if (nextOpenCount !== null) {
+        const updatedCount = nextOpenCount;
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId ? { ...t, openRevisionItemsCount: updatedCount } : t,
+          ),
+        );
+      }
 
       if (initial.mode === 'live') {
         const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
@@ -827,7 +848,7 @@ export function WorkspaceProvider({
         await parseApiJson(res);
       }
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const deleteRevisionItem = useCallback(
@@ -859,7 +880,7 @@ export function WorkspaceProvider({
         }
       }
     },
-    [initial.mode, loadTaskDetail],
+    [initial.mode, loadTaskDetail, setDetailsCache],
   );
 
   const uploadTaskAttachment = useCallback(
@@ -917,7 +938,7 @@ export function WorkspaceProvider({
         await parseApiJson(res);
       }
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const getAttachmentDownloadUrl = useCallback(
@@ -964,7 +985,7 @@ export function WorkspaceProvider({
       await loadTaskDetail(taskId);
       return created;
     },
-    [initial.mode, loadTaskDetail],
+    [initial.mode, loadTaskDetail, setDetailsCache],
   );
 
   const deleteTaskReminder = useCallback(
@@ -987,7 +1008,7 @@ export function WorkspaceProvider({
         await parseApiJson(res);
       }
     },
-    [initial.mode],
+    [initial.mode, setDetailsCache],
   );
 
   const createRecurringRule = useCallback(
@@ -1127,7 +1148,7 @@ export function WorkspaceProvider({
       );
       return data.task;
     },
-    [initial.mode, recurringRules, tags, tasks.length],
+    [initial.mode, recurringRules, setDetailsCache, tags, tasks.length],
   );
 
   const refreshNotifications = useCallback(async () => {

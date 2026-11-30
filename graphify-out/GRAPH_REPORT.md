@@ -1,7 +1,7 @@
 # Graph Report - workloop  (2026-11-30)
 
 ## Corpus Check
-- 118 files · ~61,340 words
+- 118 files · ~61,594 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 4 file(s) not represented in the graph (top: (none) 2, .example 1, .css 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `532af194`
+- Built from commit: `5d21394d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -67,11 +67,11 @@
 10. `created()` - 34 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `WorkspaceBootstrapData` --references--> `RecurringRuleDto`  [EXTRACTED]
-  apps/web/src/lib/workspace-data.ts → packages/shared/src/types.ts
 - `WorkspaceBootstrapData` --references--> `ApiKeyDto`  [EXTRACTED]
   apps/web/src/lib/workspace-data.ts → packages/shared/src/types.ts
 - `WorkspaceBootstrapData` --references--> `NotificationDto`  [EXTRACTED]
+  apps/web/src/lib/workspace-data.ts → packages/shared/src/types.ts
+- `WorkspaceBootstrapData` --references--> `RecurringRuleDto`  [EXTRACTED]
   apps/web/src/lib/workspace-data.ts → packages/shared/src/types.ts
 - `LlmWireMessage` --references--> `AiChatMessageRole`  [EXTRACTED]
   apps/web/src/lib/ai/llm-client.ts → packages/shared/src/types.ts

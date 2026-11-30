@@ -414,9 +414,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/components/task-detail-drawer.tsx": {
-    "mtime": 1796003344.4424825,
-    "seen": 1796003379.257263,
-    "ast_hash": "2b52de6ed0326fdfee32432f40f87187",
+    "mtime": 1796004232.9001822,
+    "seen": 1796004247.828907,
+    "ast_hash": "5883667e4737fad88552b2811b4dfb26",
     "semantic_hash": ""
   },
   "apps/web/src/components/theme-provider.tsx": {
@@ -426,9 +426,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/components/workspace-context.tsx": {
-    "mtime": 1796003316.6733623,
-    "seen": 1796003379.2572649,
-    "ast_hash": "62f772a8d8683cc31a5f4fc6dc00e118",
+    "mtime": 1796004229.9373982,
+    "seen": 1796004247.8289113,
+    "ast_hash": "fabd3f3bde0ed9230f230053c5beaf4e",
     "semantic_hash": ""
   },
   "apps/web/src/db/index.ts": {
