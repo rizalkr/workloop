@@ -4,7 +4,6 @@ import {
   formatProjectCategory,
   TASK_PRIORITIES,
   TASK_STATUSES,
-  TASK_STATUS_LABELS,
   type TaskPriority,
   type TaskStatus,
 } from '@workloop/shared';
@@ -27,6 +26,7 @@ import {
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
+import { useLocale } from '@/components/locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
@@ -35,6 +35,7 @@ export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const projectId = params?.id ?? '';
+  const { t, dateLocale } = useLocale();
 
   const {
     projects,
@@ -68,7 +69,7 @@ export default function ProjectDetailPage() {
   const [copiedShare, setCopiedShare] = useState(false);
 
   const projectTasks = useMemo(
-    () => tasks.filter((t) => t.projectId === projectId),
+    () => tasks.filter((task) => task.projectId === projectId),
     [tasks, projectId],
   );
 
@@ -92,30 +93,28 @@ export default function ProjectDetailPage() {
   if (!project) {
     return (
       <div className="mx-auto max-w-3xl rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-8 text-center">
-        <p className="text-sm font-semibold text-[var(--wl-text)]">Project not found</p>
-        <p className="mt-1 text-xs text-[var(--wl-muted)]">
-          This project may have been deleted or does not exist in your workspace.
-        </p>
+        <p className="text-sm font-semibold text-[var(--wl-text)]">{t.projects.notFoundTitle}</p>
+        <p className="mt-1 text-xs text-[var(--wl-muted)]">{t.projects.notFoundSubtitle}</p>
         <Link
           href="/projects"
           className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700"
         >
           <ArrowLeft className="size-3.5" />
-          Back to Projects
+          {t.projects.backToProjects}
         </Link>
       </div>
     );
   }
 
   const nowMs = Date.now();
-  const openTasks = projectTasks.filter((t) => t.status !== 'done');
+  const openTasks = projectTasks.filter((task) => task.status !== 'done');
   const overdueCount = openTasks.filter(
-    (t) => t.dueAt !== null && new Date(t.dueAt).getTime() < nowMs,
+    (task) => task.dueAt !== null && new Date(task.dueAt).getTime() < nowMs,
   ).length;
   const revisionCount = openTasks.filter(
-    (t) => t.status === 'revision_needed' || (t.openRevisionItemsCount ?? 0) > 0,
+    (task) => task.status === 'revision_needed' || (task.openRevisionItemsCount ?? 0) > 0,
   ).length;
-  const doneCount = projectTasks.filter((t) => t.status === 'done').length;
+  const doneCount = projectTasks.filter((task) => task.status === 'done').length;
 
   async function handleToggleArchive() {
     if (!project) return;
@@ -124,7 +123,7 @@ export default function ProjectDetailPage() {
     try {
       await updateProject(project.id, { isArchived: !project.isArchived });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update project');
+      setError(err instanceof Error ? err.message : t.projects.errUpdate);
     } finally {
       setBusy(false);
     }
@@ -132,9 +131,7 @@ export default function ProjectDetailPage() {
 
   async function handleDelete() {
     if (!project) return;
-    const confirmed = window.confirm(
-      `Delete project "${project.name}"? Its tasks will remain in your workspace as unassigned, and project share links will be removed.`,
-    );
+    const confirmed = window.confirm(t.projects.confirmDelete(project.name));
     if (!confirmed) return;
 
     setBusy(true);
@@ -143,7 +140,7 @@ export default function ProjectDetailPage() {
       await deleteProject(project.id);
       router.push('/projects');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete project');
+      setError(err instanceof Error ? err.message : t.projects.errDelete);
       setBusy(false);
     }
   }
@@ -170,7 +167,7 @@ export default function ProjectDetailPage() {
       setShareLabel('');
       setSharePin('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create project share link');
+      setError(err instanceof Error ? err.message : t.settings.errCreateShareLink);
     }
   }
 
@@ -189,7 +186,7 @@ export default function ProjectDetailPage() {
           className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
         >
           <ArrowLeft className="size-3.5" />
-          Projects
+          {t.common.projects}
         </Link>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -207,7 +204,7 @@ export default function ProjectDetailPage() {
             </span>
             {project.isArchived && (
               <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                Archived
+                {t.common.archived}
               </span>
             )}
           </div>
@@ -219,7 +216,7 @@ export default function ProjectDetailPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
             >
               <Plus className="size-3.5" />
-              Add Task
+              {t.projects.addTask}
             </button>
             <button
               type="button"
@@ -232,7 +229,7 @@ export default function ProjectDetailPage() {
               )}
             >
               <Share2 className="size-3.5" />
-              Share Project
+              {t.projects.shareProject}
             </button>
             <button
               type="button"
@@ -241,7 +238,7 @@ export default function ProjectDetailPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <Pencil className="size-3.5" />
-              Edit
+              {t.common.edit}
             </button>
             <button
               type="button"
@@ -252,12 +249,12 @@ export default function ProjectDetailPage() {
               {project.isArchived ? (
                 <>
                   <ArchiveRestore className="size-3.5" />
-                  Unarchive
+                  {t.common.unarchive}
                 </>
               ) : (
                 <>
                   <Archive className="size-3.5" />
-                  Archive
+                  {t.common.archive}
                 </>
               )}
             </button>
@@ -268,7 +265,7 @@ export default function ProjectDetailPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
             >
               <Trash2 className="size-3.5" />
-              Delete
+              {t.common.delete}
             </button>
           </div>
         </div>
@@ -286,11 +283,9 @@ export default function ProjectDetailPage() {
             <Link2 className="size-4 text-indigo-500" />
             <div>
               <h2 className="text-sm font-semibold text-[var(--wl-text)]">
-                Share {project.name} (/p/...)
+                {t.projects.shareSectionTitle(project.name)}
               </h2>
-              <p className="text-xs text-[var(--wl-muted)]">
-                Create a PIN-optional stakeholder link for this project without requiring an account.
-              </p>
+              <p className="text-xs text-[var(--wl-muted)]">{t.projects.shareSectionSubtitle}</p>
             </div>
           </div>
 
@@ -303,7 +298,7 @@ export default function ProjectDetailPage() {
                 type="text"
                 value={shareLabel}
                 onChange={(e) => setShareLabel(e.target.value)}
-                placeholder="Label (e.g., Client Intake)"
+                placeholder={t.settings.shareLabelPlaceholder}
                 className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
               />
               <input
@@ -311,7 +306,7 @@ export default function ProjectDetailPage() {
                 inputMode="numeric"
                 value={sharePin}
                 onChange={(e) => setSharePin(e.target.value)}
-                placeholder="Optional PIN (4-8 digits)"
+                placeholder={t.settings.sharePinPlaceholder}
                 className="mono-num rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
               />
               <select
@@ -319,10 +314,10 @@ export default function ProjectDetailPage() {
                 onChange={(e) => setShareExpiryDays(e.target.value)}
                 className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
               >
-                <option value="7">7 days</option>
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-                <option value="never">No expiration</option>
+                <option value="7">{t.common.expires7Days}</option>
+                <option value="30">{t.common.expires30Days}</option>
+                <option value="90">{t.common.expires90Days}</option>
+                <option value="never">{t.common.noExpiration}</option>
               </select>
             </div>
 
@@ -334,13 +329,13 @@ export default function ProjectDetailPage() {
                   onChange={(e) => setShareCanCreate(e.target.checked)}
                   className="size-3.5 accent-indigo-600"
                 />
-                Allow stakeholders to submit new task requests
+                {t.projects.allowTaskRequests}
               </label>
               <button
                 type="submit"
                 className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
               >
-                Create Share Link
+                {t.projects.createShareLink}
               </button>
             </div>
           </form>
@@ -348,7 +343,7 @@ export default function ProjectDetailPage() {
           {revealedShareUrl && (
             <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3.5">
               <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Copy your share link now — tokens are stored as hashes and cannot be recovered later.
+                {t.projects.copyShareWarningShort}
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <code className="mono-num flex-1 overflow-x-auto rounded border border-emerald-500/30 bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)]">
@@ -364,7 +359,7 @@ export default function ProjectDetailPage() {
                   ) : (
                     <Copy className="size-3.5" />
                   )}
-                  {copiedShare ? 'Copied' : 'Copy'}
+                  {copiedShare ? t.common.copied : t.common.copy}
                 </button>
               </div>
             </div>
@@ -379,16 +374,16 @@ export default function ProjectDetailPage() {
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-[var(--wl-text)]">
-                      {link.label || 'Project Share Link'}
+                      {link.label || t.projects.projectShareLinkFallback}
                     </span>
                     {link.hasPin && (
                       <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] text-indigo-600 dark:text-indigo-300">
-                        PIN Protected
+                        {t.common.pinProtected}
                       </span>
                     )}
                     {link.revokedAt && (
                       <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400">
-                        Revoked
+                        {t.common.revoked}
                       </span>
                     )}
                   </div>
@@ -398,7 +393,7 @@ export default function ProjectDetailPage() {
                       onClick={() => void revokeShareLink(link.id)}
                       className="rounded border border-red-500/30 px-2 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-500/10 dark:text-red-400"
                     >
-                      Revoke
+                      {t.common.revoke}
                     </button>
                   )}
                 </div>
@@ -411,14 +406,16 @@ export default function ProjectDetailPage() {
       {/* Project Stat Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">Open</p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
+            {t.projects.statOpen}
+          </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-[var(--wl-text)]">
             {openTasks.length}
           </p>
         </div>
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-            Overdue
+            {t.projects.statOverdue}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-red-600 dark:text-red-400">
             {overdueCount}
@@ -426,14 +423,16 @@ export default function ProjectDetailPage() {
         </div>
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-            Needs Revision
+            {t.projects.statNeedsRevision}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-400">
             {revisionCount}
           </p>
         </div>
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">Done</p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
+            {t.projects.statDone}
+          </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
             {doneCount}
           </p>
@@ -442,14 +441,14 @@ export default function ProjectDetailPage() {
 
       {/* Filters & View Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-[var(--wl-muted)]" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter project tasks..."
+              placeholder={t.projects.filterTasksPlaceholder}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-3 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
           </div>
@@ -459,10 +458,10 @@ export default function ProjectDetailPage() {
             onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | '')}
             className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
           >
-            <option value="">All Priorities</option>
+            <option value="">{t.common.allPriorities}</option>
             {TASK_PRIORITIES.map((prio) => (
               <option key={prio} value={prio}>
-                {prio.toUpperCase()}
+                {t.priority[prio]}
               </option>
             ))}
           </select>
@@ -480,7 +479,7 @@ export default function ProjectDetailPage() {
             )}
           >
             <List className="size-3.5" />
-            List
+            {t.common.list}
           </button>
           <button
             type="button"
@@ -493,24 +492,24 @@ export default function ProjectDetailPage() {
             )}
           >
             <LayoutGrid className="size-3.5" />
-            Board
+            {t.common.board}
           </button>
         </div>
       </div>
 
       {projectTasks.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] p-10 text-center">
-          <p className="text-sm font-medium text-[var(--wl-text)]">No tasks in {project.name} yet</p>
-          <p className="mt-1 text-xs text-[var(--wl-muted)]">
-            Add your first task to start tracking progress and revision rounds here.
+          <p className="text-sm font-medium text-[var(--wl-text)]">
+            {t.projects.emptyTasksTitle(project.name)}
           </p>
+          <p className="mt-1 text-xs text-[var(--wl-muted)]">{t.projects.emptyTasksSubtitle}</p>
           <button
             type="button"
             onClick={() => openNewTask({ projectId: project.id })}
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700"
           >
             <Plus className="size-3.5" />
-            Add Task to {project.name}
+            {t.projects.addTaskToProject(project.name)}
           </button>
         </div>
       ) : viewMode === 'list' ? (
@@ -518,24 +517,24 @@ export default function ProjectDetailPage() {
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--wl-border)] text-[11px] text-[var(--wl-muted)]">
-                <th className="px-4 py-2.5 font-medium">Task</th>
-                <th className="px-3 py-2.5 font-medium">Status</th>
-                <th className="px-3 py-2.5 font-medium">Priority</th>
-                <th className="px-3 py-2.5 font-medium">Tags</th>
-                <th className="px-3 py-2.5 font-medium">Due</th>
-                <th className="px-4 py-2.5 text-right font-medium">Action</th>
+                <th className="px-4 py-2.5 font-medium">{t.common.task}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.status}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.priority}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.tags}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.due}</th>
+                <th className="px-4 py-2.5 text-right font-medium">{t.common.action}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--wl-border)]">
               {filteredTasks.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-xs text-[var(--wl-muted)]">
-                    No tasks match the current filter.
+                    {t.projects.noTasksMatch}
                   </td>
                 </tr>
               ) : (
                 filteredTasks.map((task) => {
-                  const due = formatDueShort(task.dueAt);
+                  const due = formatDueShort(task.dueAt, dateLocale);
                   return (
                     <tr key={task.id} className="hover:bg-[var(--wl-bg)]">
                       <td className="px-4 py-2.5 font-medium text-[var(--wl-text)]">
@@ -578,7 +577,7 @@ export default function ProjectDetailPage() {
                       <td className="px-4 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <select
-                            aria-label="Move status"
+                            aria-label={t.board.moveStatusAria}
                             value={task.status}
                             onChange={(e) =>
                               void updateTaskStatus(task.id, e.target.value as TaskStatus)
@@ -587,7 +586,7 @@ export default function ProjectDetailPage() {
                           >
                             {TASK_STATUSES.map((s) => (
                               <option key={s} value={s}>
-                                {TASK_STATUS_LABELS[s]}
+                                {t.status[s]}
                               </option>
                             ))}
                           </select>
@@ -598,7 +597,7 @@ export default function ProjectDetailPage() {
                               className="inline-flex items-center gap-1 rounded border border-[var(--wl-border)] px-2 py-1 text-[11px] text-[var(--wl-muted)] hover:border-emerald-500/40 hover:text-emerald-600"
                             >
                               <CheckCircle2 className="size-3" />
-                              Done
+                              {t.common.done}
                             </button>
                           )}
                         </div>
@@ -613,7 +612,7 @@ export default function ProjectDetailPage() {
       ) : (
         <div className="flex gap-3 overflow-x-auto pb-4">
           {TASK_STATUSES.map((status) => {
-            const colTasks = filteredTasks.filter((t) => t.status === status);
+            const colTasks = filteredTasks.filter((task) => task.status === status);
             return (
               <div
                 key={status}
@@ -621,7 +620,7 @@ export default function ProjectDetailPage() {
               >
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--wl-text)]">
-                    {TASK_STATUS_LABELS[status]}
+                    {t.status[status]}
                   </span>
                   <span className="mono-num rounded bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--wl-muted)]">
                     {colTasks.length}
@@ -630,7 +629,7 @@ export default function ProjectDetailPage() {
 
                 <div className="space-y-2.5">
                   {colTasks.map((task) => {
-                    const due = formatDueShort(task.dueAt);
+                    const due = formatDueShort(task.dueAt, dateLocale);
                     return (
                       <div
                         key={task.id}
@@ -680,7 +679,7 @@ export default function ProjectDetailPage() {
 
                           <div className="flex items-center gap-1">
                             <select
-                              aria-label="Move status"
+                              aria-label={t.board.moveStatusAria}
                               value={task.status}
                               onChange={(e) =>
                                 void updateTaskStatus(task.id, e.target.value as TaskStatus)
@@ -689,7 +688,7 @@ export default function ProjectDetailPage() {
                             >
                               {TASK_STATUSES.map((s) => (
                                 <option key={s} value={s}>
-                                  {TASK_STATUS_LABELS[s]}
+                                  {t.status[s]}
                                 </option>
                               ))}
                             </select>
@@ -697,7 +696,7 @@ export default function ProjectDetailPage() {
                               <button
                                 type="button"
                                 onClick={() => void updateTaskStatus(task.id, 'done')}
-                                title="Mark as Done"
+                                title={t.common.markAsDone}
                                 className="rounded p-1 text-[var(--wl-muted)] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"
                               >
                                 <CheckCircle2 className="size-3.5" />

@@ -2,12 +2,12 @@
 
 import {
   TASK_PRIORITIES,
-  TASK_PRIORITY_LABELS,
   type TaskPriority,
   type TaskStatus,
 } from '@workloop/shared';
 import { CheckCircle2, Layers, Lock, Send, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useLocale } from './locale-provider';
 import { StatusBadge } from './task-badges';
 
 interface ProjectShareState {
@@ -32,6 +32,7 @@ interface ProjectShareState {
 }
 
 export function PublicProjectShare({ token }: { token: string }) {
+  const { locale, toggleLocale, t, dateLocale } = useLocale();
   const [data, setData] = useState<ProjectShareState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,16 +56,18 @@ export function PublicProjectShare({ token }: { token: string }) {
       const res = await fetch(`/api/v1/public/p/${encodeURIComponent(token)}`);
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setError(json?.error?.message ?? 'This share link is invalid or expired.');
+        setError(json?.error?.message ?? t.publicShare.errInvalidShare);
         setData(null);
         return;
       }
       setData(json.data as ProjectShareState);
     } catch {
-      setError('Failed to load project portal.');
+      setError(t.publicShare.errLoadPortal);
     } finally {
       setLoading(false);
     }
+    // Keep callback stable across locale toggles
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   useEffect(() => {
@@ -84,13 +87,13 @@ export function PublicProjectShare({ token }: { token: string }) {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setError(json?.error?.message ?? 'Incorrect PIN');
+        setError(json?.error?.message ?? t.publicShare.errIncorrectPin);
         return;
       }
       setPin('');
       await loadShare();
     } catch {
-      setError('PIN verification failed.');
+      setError(t.publicShare.errVerifyPin);
     } finally {
       setPinBusy(false);
     }
@@ -125,7 +128,7 @@ export function PublicProjectShare({ token }: { token: string }) {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? 'Could not submit request');
+        throw new Error(json?.error?.message ?? t.publicShare.errSubmitRequest);
       }
 
       const createdTask = json.data as { id: string; title: string };
@@ -161,10 +164,10 @@ export function PublicProjectShare({ token }: { token: string }) {
       setDescription('');
       setDueLocal('');
       setFiles([]);
-      setSuccessMsg(`Request "${createdTask.title}" was submitted to Workloop.`);
+      setSuccessMsg(t.publicShare.requestSubmitted(createdTask.title));
       await loadShare();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Request submission failed');
+      setError(err instanceof Error ? err.message : t.publicShare.errSubmitRequest);
     } finally {
       setSubmitting(false);
     }
@@ -180,18 +183,28 @@ export function PublicProjectShare({ token }: { token: string }) {
             </span>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-                Workloop Stakeholder Portal
+                {t.publicShare.ticketPortalTag}
               </p>
               <h1 className="text-sm font-semibold text-[var(--wl-text)]">
-                {data?.project?.name || data?.label || 'Project Request Link'}
+                {data?.project?.name || data?.label || t.publicShare.projectLinkFallback}
               </h1>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleLocale}
+            aria-label={t.common.switchLanguage}
+            title={t.common.switchLanguage}
+            className="mono-num rounded-md border border-[var(--wl-border)] px-2 py-1 text-[11px] font-semibold uppercase text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+          >
+            {locale.toUpperCase()}
+          </button>
         </header>
 
         {loading ? (
           <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-8 text-center text-xs text-[var(--wl-muted)]">
-            Loading portal...
+            {t.publicShare.loadingPortal}
           </div>
         ) : error && !data ? (
           <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center text-xs text-red-600 dark:text-red-400">
@@ -204,10 +217,10 @@ export function PublicProjectShare({ token }: { token: string }) {
           >
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--wl-text)]">
               <Lock className="size-4 text-indigo-500" />
-              PIN Required
+              {t.publicShare.pinRequired}
             </div>
             <p className="text-xs text-[var(--wl-muted)]">
-              Enter the 4–8 digit PIN shared with you to access {data.label || 'this project'}.
+              {t.publicShare.projectPinDesc(data.label || t.common.project)}
             </p>
             <input
               type="password"
@@ -216,18 +229,16 @@ export function PublicProjectShare({ token }: { token: string }) {
               autoFocus
               value={pin}
               onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter PIN..."
+              placeholder={t.publicShare.pinPlaceholder}
               className="mono-num w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
-            {error && (
-              <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
-            )}
+            {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
             <button
               type="submit"
               disabled={pinBusy}
               className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
             >
-              {pinBusy ? 'Verifying...' : 'Unlock Portal'}
+              {pinBusy ? t.publicShare.verifying : t.publicShare.unlockPortal}
             </button>
           </form>
         ) : data ? (
@@ -250,26 +261,26 @@ export function PublicProjectShare({ token }: { token: string }) {
                 className="space-y-4 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5"
               >
                 <h2 className="text-sm font-semibold text-[var(--wl-text)]">
-                  Submit a New Task Request
+                  {t.publicShare.submitNewRequestTitle}
                 </h2>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                      Your Name
+                      {t.publicShare.yourName}
                     </label>
                     <input
                       type="text"
                       required
                       value={requesterName}
                       onChange={(e) => setRequesterName(e.target.value)}
-                      placeholder="e.g., Head of Finance"
+                      placeholder={t.publicShare.yourNamePlaceholder}
                       className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                      Priority
+                      {t.common.priority}
                     </label>
                     <select
                       value={priority}
@@ -278,7 +289,7 @@ export function PublicProjectShare({ token }: { token: string }) {
                     >
                       {TASK_PRIORITIES.map((p) => (
                         <option key={p} value={p}>
-                          {TASK_PRIORITY_LABELS[p]}
+                          {t.priority[p]}
                         </option>
                       ))}
                     </select>
@@ -288,20 +299,20 @@ export function PublicProjectShare({ token }: { token: string }) {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                      Request Title
+                      {t.publicShare.requestTitle}
                     </label>
                     <input
                       type="text"
                       required
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Brief summary of the request, issue, or deliverable..."
+                      placeholder={t.publicShare.requestTitlePlaceholder}
                       className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                      Target Date (optional)
+                      {t.publicShare.targetDate}
                     </label>
                     <input
                       type="datetime-local"
@@ -314,13 +325,13 @@ export function PublicProjectShare({ token }: { token: string }) {
 
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                    Details / Context
+                    {t.publicShare.detailsContext}
                   </label>
                   <textarea
                     rows={3}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Share context, metrics, links, or reproduction steps..."
+                    placeholder={t.publicShare.detailsPlaceholder}
                     className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                   />
                 </div>
@@ -329,7 +340,7 @@ export function PublicProjectShare({ token }: { token: string }) {
                   <div>
                     <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
                       <Upload className="size-3.5" />
-                      Attach Screenshot / CSV / PDF ({files.length}/5)
+                      {t.publicShare.attachFiles(files.length)}
                       <input type="file" multiple className="hidden" onChange={handleFileChange} />
                     </label>
                     {files.length > 0 && (
@@ -346,17 +357,17 @@ export function PublicProjectShare({ token }: { token: string }) {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
                 >
                   <Send className="size-3.5" />
-                  {submitting ? 'Submitting...' : 'Submit Request'}
+                  {submitting ? t.publicShare.submitting : t.publicShare.submitRequest}
                 </button>
               </form>
             )}
 
             <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5">
               <h2 className="mb-3 text-sm font-semibold text-[var(--wl-text)]">
-                Recent Stakeholder Requests
+                {t.publicShare.recentRequestsTitle}
               </h2>
               {!data.recentRequests || data.recentRequests.length === 0 ? (
-                <p className="text-xs text-[var(--wl-muted)]">No stakeholder requests yet.</p>
+                <p className="text-xs text-[var(--wl-muted)]">{t.publicShare.noRequestsYet}</p>
               ) : (
                 <div className="space-y-2">
                   {data.recentRequests.map((req) => (
@@ -368,7 +379,7 @@ export function PublicProjectShare({ token }: { token: string }) {
                         <p className="font-medium text-[var(--wl-text)]">{req.title}</p>
                         <p className="mono-num mt-0.5 text-[11px] text-[var(--wl-muted)]">
                           {req.requesterName ? `${req.requesterName} | ` : ''}
-                          {new Date(req.createdAt).toLocaleDateString()}
+                          {new Date(req.createdAt).toLocaleDateString(dateLocale)}
                         </p>
                       </div>
                       <StatusBadge status={req.status} />

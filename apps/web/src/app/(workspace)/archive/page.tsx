@@ -1,31 +1,28 @@
 'use client';
 
 import { ArchiveRestore } from 'lucide-react';
+import { useLocale } from '@/components/locale-provider';
 import { StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 
 export default function ArchivePage() {
   const { archivedTasks, openTask } = useWorkspace();
+  const { t } = useLocale();
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
-          Task Archive
+          {t.archive.title}
         </h1>
-        <p className="text-xs text-[var(--wl-muted)]">
-          Completed tasks older than 7 days move here automatically to keep the active Kanban board
-          focused.
-        </p>
+        <p className="text-xs text-[var(--wl-muted)]">{t.archive.subtitle}</p>
       </div>
 
       {archivedTasks.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] px-6 py-12 text-center">
           <ArchiveRestore className="mb-2 size-6 text-[var(--wl-muted)]" />
-          <p className="text-sm font-medium text-[var(--wl-text)]">No archived tasks yet</p>
-          <p className="mt-1 text-xs text-[var(--wl-muted)]">
-            Tasks marked Done remain on the board for 7 days before moving here.
-          </p>
+          <p className="text-sm font-medium text-[var(--wl-text)]">{t.archive.emptyTitle}</p>
+          <p className="mt-1 text-xs text-[var(--wl-muted)]">{t.archive.emptySubtitle}</p>
         </div>
       ) : (
         <div className="space-y-2">

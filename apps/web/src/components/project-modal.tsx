@@ -4,11 +4,13 @@ import { formatProjectCategory, PROJECT_CATEGORY_SUGGESTIONS } from '@workloop/s
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
 const PRESET_COLORS = ['#4F46E5', '#0D9488', '#0284C7', '#D97706', '#DC2626', '#7C3AED'] as const;
 
 export function ProjectModal() {
+  const { t } = useLocale();
   const {
     isProjectModalOpen,
     editingProject,
@@ -66,8 +68,8 @@ export function ProjectModal() {
         err instanceof Error
           ? err.message
           : isEditMode
-            ? 'Failed to update project'
-            : 'Failed to create project',
+            ? t.projectModal.errUpdate
+            : t.projectModal.errCreate,
       );
     } finally {
       setSubmitting(false);
@@ -84,12 +86,12 @@ export function ProjectModal() {
       <div className="w-full max-w-md rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5 shadow-xl">
         <div className="mb-4 flex items-center justify-between border-b border-[var(--wl-border)] pb-3">
           <h2 id="project-modal-title" className="text-base font-semibold text-[var(--wl-text)]">
-            {isEditMode ? 'Edit Project' : 'New Project'}
+            {isEditMode ? t.projectModal.editTitle : t.projectModal.newTitle}
           </h2>
           <button
             type="button"
             onClick={closeProjectModal}
-            aria-label="Close modal"
+            aria-label={t.projectModal.closeModalAria}
             className="rounded-md p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
           >
             <X className="size-4" />
@@ -99,7 +101,7 @@ export function ProjectModal() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">
-              Project Name
+              {t.projectModal.nameLabel}
             </label>
             <input
               type="text"
@@ -108,14 +110,14 @@ export function ProjectModal() {
               maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Q2 Client Launch or Personal Goals"
+              placeholder={t.projectModal.namePlaceholder}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">
-              Category
+              {t.projectModal.categoryLabel}
             </label>
             <input
               type="text"
@@ -148,7 +150,9 @@ export function ProjectModal() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">Color</label>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
+              {t.projectModal.colorLabel}
+            </label>
             <div className="flex flex-wrap items-center gap-2">
               {PRESET_COLORS.map((swatch) => {
                 const active = color.toLowerCase() === swatch.toLowerCase();
@@ -157,7 +161,7 @@ export function ProjectModal() {
                     key={swatch}
                     type="button"
                     onClick={() => setColor(swatch)}
-                    aria-label={`Select color ${swatch}`}
+                    aria-label={`${t.projectModal.colorLabel} ${swatch}`}
                     className={cn(
                       'size-6 rounded-full border-2 transition',
                       active ? 'scale-110 border-[var(--wl-text)]' : 'border-transparent',
@@ -170,7 +174,7 @@ export function ProjectModal() {
                 type="color"
                 value={color}
                 onChange={(e) => setColor(e.target.value)}
-                aria-label="Custom project color"
+                aria-label={t.projectModal.customColorAria}
                 className="ml-1 h-7 w-8 cursor-pointer rounded border border-[var(--wl-border)] bg-transparent p-0.5"
               />
             </div>
@@ -188,14 +192,18 @@ export function ProjectModal() {
               onClick={closeProjectModal}
               className="rounded-lg border border-[var(--wl-border)] px-3 py-2 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
-              Cancel
+              {t.common.cancel}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
             >
-              {submitting ? 'Saving...' : isEditMode ? 'Save Changes' : 'Create Project'}
+              {submitting
+                ? t.common.saving
+                : isEditMode
+                  ? t.common.saveChanges
+                  : t.projectModal.createProject}
             </button>
           </div>
         </form>

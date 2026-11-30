@@ -3,6 +3,7 @@
 import { formatProjectCategory, type TaskDto } from '@workloop/shared';
 import { AlertCircle, CheckCircle2, Clock, GitPullRequestDraft, Plus } from 'lucide-react';
 import Link from 'next/link';
+import { useLocale } from '@/components/locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
@@ -20,7 +21,8 @@ function isTodayLocal(iso: string | null): boolean {
 
 function BentoTaskRow({ task }: { task: TaskDto }) {
   const { openTask, updateTaskStatus } = useWorkspace();
-  const due = formatDueShort(task.dueAt);
+  const { t, dateLocale } = useLocale();
+  const due = formatDueShort(task.dueAt, dateLocale);
 
   return (
     <div className="group flex items-start justify-between gap-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2.5 transition hover:border-indigo-500/40">
@@ -64,11 +66,11 @@ function BentoTaskRow({ task }: { task: TaskDto }) {
         <button
           type="button"
           onClick={() => updateTaskStatus(task.id, 'done')}
-          title="Mark as Done"
+          title={t.common.markAsDone}
           className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2 py-1 text-[11px] font-medium text-[var(--wl-muted)] transition hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300"
         >
           <CheckCircle2 className="size-3.5" />
-          Done
+          {t.common.done}
         </button>
       )}
     </div>
@@ -77,32 +79,31 @@ function BentoTaskRow({ task }: { task: TaskDto }) {
 
 export default function TodayPage() {
   const { tasks, projects, openNewTask, openNewProject } = useWorkspace();
+  const { t } = useLocale();
   const activeProjects = projects.filter((p) => !p.isArchived);
   const nowMs = Date.now();
 
-  const openTasks = tasks.filter((t) => t.status !== 'done');
+  const openTasks = tasks.filter((task) => task.status !== 'done');
   const overdueTasks = openTasks.filter(
-    (t) => t.dueAt !== null && new Date(t.dueAt).getTime() < nowMs,
+    (task) => task.dueAt !== null && new Date(task.dueAt).getTime() < nowMs,
   );
-  const dueTodayTasks = openTasks.filter((t) => {
-    if (!t.dueAt) return false;
-    return isTodayLocal(t.dueAt) && new Date(t.dueAt).getTime() >= nowMs;
+  const dueTodayTasks = openTasks.filter((task) => {
+    if (!task.dueAt) return false;
+    return isTodayLocal(task.dueAt) && new Date(task.dueAt).getTime() >= nowMs;
   });
   const needsRevisionTasks = openTasks.filter(
-    (t) => t.status === 'revision_needed' || (t.openRevisionItemsCount ?? 0) > 0,
+    (task) => task.status === 'revision_needed' || (task.openRevisionItemsCount ?? 0) > 0,
   );
-  const doneCount = tasks.filter((t) => t.status === 'done').length;
+  const doneCount = tasks.filter((task) => task.status === 'done').length;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
-            Today &amp; Overdue
+            {t.today.title}
           </h1>
-          <p className="text-xs text-[var(--wl-muted)]">
-            Daily triage across active projects, scheduled work, and open revision rounds.
-          </p>
+          <p className="text-xs text-[var(--wl-muted)]">{t.today.subtitle}</p>
         </div>
       </div>
 
@@ -110,7 +111,7 @@ export default function TodayPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-            Overdue
+            {t.today.metricOverdue}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-red-600 dark:text-red-400">
             {overdueTasks.length}
@@ -119,7 +120,7 @@ export default function TodayPage() {
 
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-            Due Today
+            {t.today.metricDueToday}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-indigo-600 dark:text-indigo-400">
             {dueTodayTasks.length}
@@ -128,7 +129,7 @@ export default function TodayPage() {
 
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-            Needs Revision
+            {t.today.metricNeedsRevision}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-400">
             {needsRevisionTasks.length}
@@ -137,7 +138,7 @@ export default function TodayPage() {
 
         <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-            Active / Done
+            {t.today.metricActiveDone}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-[var(--wl-text)]">
             {openTasks.length} <span className="text-sm text-[var(--wl-muted)]">/ {doneCount}</span>
@@ -151,14 +152,14 @@ export default function TodayPage() {
           <div className="mb-3 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--wl-text)]">
               <AlertCircle className="size-4 text-red-500" />
-              Overdue
+              {t.today.metricOverdue}
             </h2>
             <span className="mono-num text-xs text-[var(--wl-muted)]">{overdueTasks.length}</span>
           </div>
           <div className="space-y-2">
             {overdueTasks.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-                No overdue tasks. Everything is on track.
+                {t.today.emptyOverdue}
               </p>
             ) : (
               overdueTasks.map((task) => <BentoTaskRow key={task.id} task={task} />)
@@ -170,20 +171,20 @@ export default function TodayPage() {
           <div className="mb-3 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--wl-text)]">
               <Clock className="size-4 text-indigo-500" />
-              Due Today &amp; Routine
+              {t.today.sectionDueToday}
             </h2>
             <span className="mono-num text-xs text-[var(--wl-muted)]">{dueTodayTasks.length}</span>
           </div>
           <div className="space-y-2">
             {dueTodayTasks.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-                <p>No tasks scheduled for the rest of today.</p>
+                <p>{t.today.emptyDueToday}</p>
                 <button
                   type="button"
                   onClick={() => openNewTask()}
                   className="mt-2 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                 >
-                  + Add task for today
+                  {t.today.addTaskToday}
                 </button>
               </div>
             ) : (
@@ -196,7 +197,7 @@ export default function TodayPage() {
           <div className="mb-3 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--wl-text)]">
               <GitPullRequestDraft className="size-4 text-amber-500" />
-              Active Revisions &amp; Open Checklists
+              {t.today.sectionRevisions}
             </h2>
             <span className="mono-num text-xs text-[var(--wl-muted)]">
               {needsRevisionTasks.length}
@@ -205,7 +206,7 @@ export default function TodayPage() {
           <div className="space-y-2">
             {needsRevisionTasks.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-                No pending revision checklists right now.
+                {t.today.emptyRevisions}
               </p>
             ) : (
               needsRevisionTasks.map((task) => <BentoTaskRow key={task.id} task={task} />)
@@ -215,7 +216,7 @@ export default function TodayPage() {
 
         <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4 lg:col-span-4">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[var(--wl-text)]">Projects</h2>
+            <h2 className="text-sm font-semibold text-[var(--wl-text)]">{t.common.projects}</h2>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -223,13 +224,13 @@ export default function TodayPage() {
                 className="inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
               >
                 <Plus className="size-3" />
-                New
+                {t.common.new}
               </button>
               <Link
                 href="/projects"
                 className="text-[11px] font-medium text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
               >
-                View all
+                {t.today.viewAll}
               </Link>
             </div>
           </div>
@@ -237,18 +238,18 @@ export default function TodayPage() {
           <div className="space-y-2">
             {activeProjects.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-                <p>No active projects yet.</p>
+                <p>{t.today.emptyProjects}</p>
                 <button
                   type="button"
                   onClick={openNewProject}
                   className="mt-2 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                 >
-                  + Create project
+                  {t.today.createProject}
                 </button>
               </div>
             ) : (
               activeProjects.map((project) => {
-                const count = openTasks.filter((t) => t.projectId === project.id).length;
+                const count = openTasks.filter((task) => task.projectId === project.id).length;
                 return (
                   <Link
                     key={project.id}

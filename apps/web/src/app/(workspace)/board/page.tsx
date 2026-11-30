@@ -3,18 +3,19 @@
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
-  TASK_STATUS_LABELS,
   type TaskPriority,
   type TaskStatus,
 } from '@workloop/shared';
 import { CheckCircle2, LayoutGrid, List, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useLocale } from '@/components/locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
 export default function BoardPage() {
   const { tasks, projects, tags, openTask, updateTaskStatus } = useWorkspace();
+  const { t, dateLocale } = useLocale();
 
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [search, setSearch] = useState('');
@@ -27,7 +28,7 @@ export default function BoardPage() {
     return tasks.filter((task) => {
       if (projectFilter && task.projectId !== projectFilter) return false;
       if (priorityFilter && task.priority !== priorityFilter) return false;
-      if (tagFilter && !task.tags.some((t) => t.id === tagFilter)) return false;
+      if (tagFilter && !task.tags.some((tag) => tag.id === tagFilter)) return false;
       if (q) {
         const hay = `${task.title} ${task.description ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -41,11 +42,9 @@ export default function BoardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
-            Workspace Board
+            {t.board.title}
           </h1>
-          <p className="text-xs text-[var(--wl-muted)]">
-            6-stage workflow with 1-click Mark as Done. Tasks marked Done auto-archive after 7 days.
-          </p>
+          <p className="text-xs text-[var(--wl-muted)]">{t.board.subtitle}</p>
         </div>
 
         <div className="inline-flex rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] p-0.5">
@@ -60,7 +59,7 @@ export default function BoardPage() {
             )}
           >
             <LayoutGrid className="size-3.5" />
-            Kanban
+            {t.common.kanban}
           </button>
           <button
             type="button"
@@ -73,7 +72,7 @@ export default function BoardPage() {
             )}
           >
             <List className="size-3.5" />
-            List
+            {t.common.list}
           </button>
         </div>
       </div>
@@ -86,7 +85,7 @@ export default function BoardPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter tasks..."
+            placeholder={t.board.filterPlaceholder}
             className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-3 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
           />
         </div>
@@ -96,7 +95,7 @@ export default function BoardPage() {
           onChange={(e) => setProjectFilter(e.target.value)}
           className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
         >
-          <option value="">All Projects</option>
+          <option value="">{t.common.allProjects}</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -109,7 +108,7 @@ export default function BoardPage() {
           onChange={(e) => setTagFilter(e.target.value)}
           className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
         >
-          <option value="">All Tags</option>
+          <option value="">{t.common.allTags}</option>
           {tags.map((tag) => (
             <option key={tag.id} value={tag.id}>
               {tag.name}
@@ -122,10 +121,10 @@ export default function BoardPage() {
           onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | '')}
           className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
         >
-          <option value="">All Priorities</option>
+          <option value="">{t.common.allPriorities}</option>
           {TASK_PRIORITIES.map((prio) => (
             <option key={prio} value={prio}>
-              {prio.toUpperCase()}
+              {t.priority[prio]}
             </option>
           ))}
         </select>
@@ -134,7 +133,7 @@ export default function BoardPage() {
       {viewMode === 'kanban' ? (
         <div className="flex gap-3 overflow-x-auto pb-4">
           {TASK_STATUSES.map((status) => {
-            const colTasks = filteredTasks.filter((t) => t.status === status);
+            const colTasks = filteredTasks.filter((task) => task.status === status);
             return (
               <div
                 key={status}
@@ -142,7 +141,7 @@ export default function BoardPage() {
               >
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--wl-text)]">
-                    {TASK_STATUS_LABELS[status]}
+                    {t.status[status]}
                   </span>
                   <span className="mono-num rounded bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--wl-muted)]">
                     {colTasks.length}
@@ -151,7 +150,7 @@ export default function BoardPage() {
 
                 <div className="space-y-2.5">
                   {colTasks.map((task) => {
-                    const due = formatDueShort(task.dueAt);
+                    const due = formatDueShort(task.dueAt, dateLocale);
                     return (
                       <div
                         key={task.id}
@@ -201,7 +200,7 @@ export default function BoardPage() {
 
                           <div className="flex items-center gap-1">
                             <select
-                              aria-label="Move status"
+                              aria-label={t.board.moveStatusAria}
                               value={task.status}
                               onChange={(e) =>
                                 updateTaskStatus(task.id, e.target.value as TaskStatus)
@@ -210,7 +209,7 @@ export default function BoardPage() {
                             >
                               {TASK_STATUSES.map((s) => (
                                 <option key={s} value={s}>
-                                  {TASK_STATUS_LABELS[s]}
+                                  {t.status[s]}
                                 </option>
                               ))}
                             </select>
@@ -218,7 +217,7 @@ export default function BoardPage() {
                               <button
                                 type="button"
                                 onClick={() => updateTaskStatus(task.id, 'done')}
-                                title="Mark as Done"
+                                title={t.common.markAsDone}
                                 className="rounded p-1 text-[var(--wl-muted)] hover:bg-emerald-500/15 hover:text-emerald-600 dark:hover:text-emerald-400"
                               >
                                 <CheckCircle2 className="size-3.5" />
@@ -239,17 +238,17 @@ export default function BoardPage() {
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--wl-border)] text-[11px] text-[var(--wl-muted)]">
-                <th className="px-4 py-2.5 font-medium">Task</th>
-                <th className="px-3 py-2.5 font-medium">Status</th>
-                <th className="px-3 py-2.5 font-medium">Priority</th>
-                <th className="px-3 py-2.5 font-medium">Tags</th>
-                <th className="px-3 py-2.5 font-medium">Due</th>
-                <th className="px-4 py-2.5 text-right font-medium">Action</th>
+                <th className="px-4 py-2.5 font-medium">{t.common.task}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.status}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.priority}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.tags}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.due}</th>
+                <th className="px-4 py-2.5 text-right font-medium">{t.common.action}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--wl-border)]">
               {filteredTasks.map((task) => {
-                const due = formatDueShort(task.dueAt);
+                const due = formatDueShort(task.dueAt, dateLocale);
                 return (
                   <tr key={task.id} className="hover:bg-[var(--wl-bg)]">
                     <td className="px-4 py-2.5 font-medium text-[var(--wl-text)]">
@@ -285,7 +284,7 @@ export default function BoardPage() {
                           className="inline-flex items-center gap-1 rounded border border-[var(--wl-border)] px-2 py-1 text-[11px] text-[var(--wl-muted)] hover:border-emerald-500/40 hover:text-emerald-600"
                         >
                           <CheckCircle2 className="size-3" />
-                          Done
+                          {t.common.done}
                         </button>
                       )}
                     </td>

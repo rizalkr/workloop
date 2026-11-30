@@ -1,14 +1,12 @@
-import {
-  TASK_PRIORITY_LABELS,
-  TASK_STATUS_LABELS,
-  type TagDto,
-  type TaskPriority,
-  type TaskStatus,
-} from '@workloop/shared';
+'use client';
+
+import type { TagDto, TaskPriority, TaskStatus } from '@workloop/shared';
 import { cn } from '@/lib/cn';
+import { useLocale } from './locale-provider';
 
 const STATUS_CLASSES: Record<TaskStatus, string> = {
-  backlog: 'border-slate-300/70 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300',
+  backlog:
+    'border-slate-300/70 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300',
   in_progress:
     'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:border-indigo-400/30 dark:text-indigo-300',
   ready_for_review:
@@ -28,6 +26,7 @@ const PRIORITY_CLASSES: Record<TaskPriority, string> = {
 };
 
 export function StatusBadge({ status }: { status: TaskStatus }) {
+  const { t } = useLocale();
   return (
     <span
       className={cn(
@@ -35,15 +34,21 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
         STATUS_CLASSES[status],
       )}
     >
-      {TASK_STATUS_LABELS[status]}
+      {t.status[status]}
     </span>
   );
 }
 
 export function PriorityText({ priority }: { priority: TaskPriority }) {
+  const { t } = useLocale();
   return (
-    <span className={cn('text-[11px] font-medium uppercase tracking-wide', PRIORITY_CLASSES[priority])}>
-      {TASK_PRIORITY_LABELS[priority]}
+    <span
+      className={cn(
+        'text-[11px] font-medium uppercase tracking-wide',
+        PRIORITY_CLASSES[priority],
+      )}
+    >
+      {t.priority[priority]}
     </span>
   );
 }
@@ -61,13 +66,16 @@ export function TagPill({ tag }: { tag: TagDto }) {
   );
 }
 
-export function formatDueShort(iso: string | null): { label: string; isOverdue: boolean } | null {
+export function formatDueShort(
+  iso: string | null,
+  dateLocale = 'id-ID',
+): { label: string; isOverdue: boolean } | null {
   if (!iso) return null;
   const target = new Date(iso);
   if (Number.isNaN(target.getTime())) return null;
 
   const isOverdue = target.getTime() < Date.now();
-  const formatted = new Intl.DateTimeFormat('en-GB', {
+  const formatted = new Intl.DateTimeFormat(dateLocale, {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',

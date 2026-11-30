@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { parseSSEFrames } from '@/lib/ai/stream-utils';
 import { cn } from '@/lib/cn';
 import { AiDraftCardList } from './ai-draft-cards';
+import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
 interface DrawerMessage {
@@ -38,13 +39,8 @@ interface DrawerMessage {
   feedbackSent?: boolean;
 }
 
-const QUICK_PROMPTS = [
-  'Ringkas workload hari ini dan task yang overdue.',
-  'Buatkan task: Finalisasi materi presentasi & kirim update ke klien besok jam 15:00 priority high.',
-  'Pecah catatan chat ini jadi checklist revisi: rapikan ringkasan eksekutif, tambah filter tanggal, perbaiki format lampiran.',
-];
-
 export function AiDrawer() {
+  const { t } = useLocale();
   const {
     mode,
     isAiDrawerOpen,
@@ -141,7 +137,7 @@ export function AiDrawer() {
     if (!trimmed || streaming) return;
 
     if (mode === 'preview') {
-      setError('Preview Mode: configure Supabase & LLM_SERVICE_URL in .env.local to chat with Workloop AI.');
+      setError(t.ai.previewModeError);
       return;
     }
 
@@ -180,7 +176,7 @@ export function AiDrawer() {
     const controller = new AbortController();
     abortRef.current = controller;
     setStreaming(true);
-    setStatusLabel('Menghubungi Workloop AI...');
+    setStatusLabel(t.ai.contactingStatus);
 
     try {
       const response = await fetch('/api/v1/ai/chat', {
@@ -196,11 +192,11 @@ export function AiDrawer() {
 
       if (!response.ok) {
         const errJson = await response.json().catch(() => null);
-        throw new Error(errJson?.error?.message ?? `Request failed (${response.status})`);
+        throw new Error(errJson?.error?.message ?? t.ai.errRequestFailed(response.status));
       }
 
       if (!response.body) {
-        throw new Error('Empty response stream from Workloop AI');
+        throw new Error(t.ai.errEmptyStream);
       }
 
       const reader = response.body.getReader();
@@ -277,14 +273,14 @@ export function AiDrawer() {
             );
           } else if (evt.event === 'error') {
             throw new Error(
-              typeof payload.detail === 'string' ? payload.detail : 'AI stream error',
+              typeof payload.detail === 'string' ? payload.detail : t.ai.errCommunicate,
             );
           }
         }
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        const msg = err instanceof Error ? err.message : 'Failed to communicate with Workloop AI';
+        const msg = err instanceof Error ? err.message : t.ai.errCommunicate;
         setError(msg);
       }
     } finally {
@@ -353,7 +349,7 @@ export function AiDrawer() {
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Workloop AI Assistant"
+      aria-label={t.ai.drawerAria}
     >
       <div className="flex h-full w-full max-w-xl flex-col border-l border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--wl-border)] px-4 py-3">
@@ -376,14 +372,14 @@ export function AiDrawer() {
                 />
                 <span className="mono-num">
                   {healthLoading
-                    ? 'Checking GPU...'
+                    ? t.ai.checkingGpu
                     : health?.status === 'online'
                       ? `Online · ${health.adapter || health.model || 'workloop'}`
                       : health?.status === 'standby'
                         ? `Standby · ${health.adapter || 'workloop'}`
                         : health?.status === 'unconfigured'
-                          ? 'Unconfigured'
-                          : 'Offline'}
+                          ? t.ai.unconfigured
+                          : t.ai.offline}
                 </span>
               </div>
             </div>
@@ -393,7 +389,7 @@ export function AiDrawer() {
             <button
               type="button"
               onClick={() => void fetchHealth()}
-              aria-label="Refresh AI status"
+              aria-label={t.ai.refreshAria}
               className="rounded-lg border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <RefreshCw className={cn('size-3.5', healthLoading && 'animate-spin')} />
@@ -401,16 +397,16 @@ export function AiDrawer() {
             <button
               type="button"
               onClick={handleResetChat}
-              title="New conversation"
+              title={t.ai.newChatTitle}
               className="inline-flex items-center gap-1 rounded-lg border border-[var(--wl-border)] px-2 py-1 text-[11px] font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <RotateCcw className="size-3" />
-              New
+              {t.ai.newChat}
             </button>
             <button
               type="button"
               onClick={closeAiDrawer}
-              aria-label="Close AI drawer"
+              aria-label={t.ai.closeAria}
               className="rounded-lg border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <X className="size-4" />
@@ -423,13 +419,9 @@ export function AiDrawer() {
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <div>
               <p className="font-medium">
-                {health?.status === 'unconfigured'
-                  ? 'LLM_SERVICE_URL belum dikonfigurasi.'
-                  : 'GPU Multi-LoRA server sedang offline.'}
+                {health?.status === 'unconfigured' ? t.ai.unconfiguredNotice : t.ai.offlineNotice}
               </p>
-              <p className="mt-0.5 text-[11px] opacity-90">
-                Semua fitur manual Workloop (Today, Kanban, Revisi, R2, Notifikasi) tetap 100% aktif.
-              </p>
+              <p className="mt-0.5 text-[11px] opacity-90">{t.ai.manualFeaturesNotice}</p>
             </div>
           </div>
         )}
@@ -438,21 +430,17 @@ export function AiDrawer() {
           {messages.length === 0 ? (
             <div className="space-y-4 py-6">
               <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-bg)] p-4">
-                <p className="text-xs font-semibold text-[var(--wl-text)]">
-                  Workspace Brief &amp; Revision Assistant
-                </p>
+                <p className="text-xs font-semibold text-[var(--wl-text)]">{t.ai.welcomeTitle}</p>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--wl-muted)]">
-                  Paste catatan WhatsApp, ringkas workload hari ini, pecah feedback revisi jadi
-                  checklist, atau susun draft pesan review. Semua perubahan DB melewati Draft
-                  Confirmation Card yang bisa Anda edit dulu.
+                  {t.ai.welcomeDesc}
                 </p>
               </div>
 
               <div className="space-y-2">
                 <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-                  Quick Prompts
+                  {t.ai.quickPromptsHeading}
                 </p>
-                {QUICK_PROMPTS.map((prompt) => (
+                {t.ai.quickPrompts.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -496,9 +484,7 @@ export function AiDrawer() {
                     <p className="whitespace-pre-wrap">{msg.content}</p>
                   ) : (
                     msg.role === 'assistant' &&
-                    streaming && (
-                      <span className="text-[var(--wl-muted)]">Thinking...</span>
-                    )
+                    streaming && <span className="text-[var(--wl-muted)]">{t.ai.thinking}</span>
                   )}
                 </div>
 
@@ -517,7 +503,7 @@ export function AiDrawer() {
                     <button
                       type="button"
                       onClick={() => void handleFeedbackRating(msg.localId, 'up')}
-                      aria-label="Thumbs up"
+                      aria-label={t.ai.thumbsUpAria}
                       className={cn(
                         'rounded p-1 transition',
                         msg.rating === 'up'
@@ -530,7 +516,7 @@ export function AiDrawer() {
                     <button
                       type="button"
                       onClick={() => void handleFeedbackRating(msg.localId, 'down')}
-                      aria-label="Thumbs down"
+                      aria-label={t.ai.thumbsDownAria}
                       className={cn(
                         'rounded p-1 transition',
                         msg.rating === 'down'
@@ -542,7 +528,7 @@ export function AiDrawer() {
                     </button>
                     {msg.feedbackSent && (
                       <span className="text-[10px] text-[var(--wl-muted)]">
-                        Feedback logged for sft_v2
+                        {t.ai.feedbackLogged}
                       </span>
                     )}
                   </div>
@@ -560,7 +546,7 @@ export function AiDrawer() {
                           ),
                         )
                       }
-                      placeholder="Apa yang perlu diperbaiki? (opsional)"
+                      placeholder={t.ai.feedbackPlaceholder}
                       className="flex-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1 text-xs text-[var(--wl-text)]"
                     />
                     <button
@@ -568,7 +554,7 @@ export function AiDrawer() {
                       onClick={() => void handleSubmitDownNote(msg.localId)}
                       className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
                     >
-                      Send
+                      {t.common.send}
                     </button>
                   </div>
                 )}
@@ -604,7 +590,7 @@ export function AiDrawer() {
                   void sendPrompt(input);
                 }
               }}
-              placeholder="Paste brief WhatsApp, tanya workload, atau minta pecah revisi..."
+              placeholder={t.ai.inputPlaceholder}
               className="flex-1 resize-none rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
             {streaming ? (
@@ -614,7 +600,7 @@ export function AiDrawer() {
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-3 py-2 text-xs font-medium text-white hover:bg-red-700"
               >
                 <Square className="size-3.5" />
-                Stop
+                {t.common.stop}
               </button>
             ) : (
               <button
@@ -623,7 +609,7 @@ export function AiDrawer() {
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 <Send className="size-3.5" />
-                Send
+                {t.common.send}
               </button>
             )}
           </div>

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
 function toLocalDatetimeInput(iso: string | null): string {
@@ -68,6 +69,7 @@ function TaskBriefCard({
   messageId: string | null;
   onCloseDrawer: () => void;
 }) {
+  const { t } = useLocale();
   const {
     mode,
     projects,
@@ -165,8 +167,8 @@ function TaskBriefCard({
 
       if (mode === 'live' && messageId && hasEdits()) {
         const selectedTagNames = tags
-          .filter((t) => selectedTagIds.includes(t.id))
-          .map((t) => t.name);
+          .filter((tag) => selectedTagIds.includes(tag.id))
+          .map((tag) => tag.name);
         await submitAiCorrectionFeedback({
           messageId,
           correctedToolCalls: [
@@ -195,7 +197,7 @@ function TaskBriefCard({
 
       setSavedTaskId(created?.id ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save task draft');
+      setError(err instanceof Error ? err.message : t.ai.errSaveDraft);
     } finally {
       setBusy(false);
     }
@@ -209,19 +211,21 @@ function TaskBriefCard({
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-300">
           <Sparkles className="size-3.5" />
-          Draft Confirmation Card — New Task
+          {t.ai.cardTaskTitle}
         </span>
         {savedTaskId && (
           <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 className="size-3" />
-            Saved
+            {t.ai.savedBadge}
           </span>
         )}
       </div>
 
       <div className="space-y-2.5">
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">Title</label>
+          <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
+            {t.ai.fieldTitle}
+          </label>
           <input
             type="text"
             required
@@ -235,7 +239,7 @@ function TaskBriefCard({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Project
+              {t.common.project}
             </label>
             <select
               disabled={Boolean(savedTaskId)}
@@ -243,7 +247,7 @@ function TaskBriefCard({
               onChange={(e) => setProjectId(e.target.value)}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1.5 text-xs text-[var(--wl-text)]"
             >
-              <option value="">No project</option>
+              <option value="">{t.common.noProject}</option>
               {projects
                 .filter((proj) => !proj.isArchived)
                 .map((proj) => (
@@ -256,17 +260,17 @@ function TaskBriefCard({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Priority
+              {t.common.priority}
             </label>
             <select
               disabled={Boolean(savedTaskId)}
               value={priority}
               onChange={(e) => setPriority(e.target.value as TaskPriority)}
-              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1.5 text-xs capitalize text-[var(--wl-text)]"
+              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1.5 text-xs text-[var(--wl-text)]"
             >
               {TASK_PRIORITIES.map((prio) => (
                 <option key={prio} value={prio}>
-                  {prio}
+                  {t.priority[prio]}
                 </option>
               ))}
             </select>
@@ -274,7 +278,9 @@ function TaskBriefCard({
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">Tags</label>
+          <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
+            {t.common.tags}
+          </label>
           <div className="flex flex-wrap gap-1.5">
             {tags.map((tag) => {
               const active = selectedTagIds.includes(tag.id);
@@ -301,7 +307,7 @@ function TaskBriefCard({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Due At
+              {t.ai.fieldDueAt}
             </label>
             <input
               type="datetime-local"
@@ -314,7 +320,7 @@ function TaskBriefCard({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Reminder (optional)
+              {t.ai.fieldReminder}
             </label>
             <input
               type="datetime-local"
@@ -329,14 +335,14 @@ function TaskBriefCard({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Requester
+              {t.ai.fieldRequester}
             </label>
             <input
               type="text"
               disabled={Boolean(savedTaskId)}
               value={requesterName}
               onChange={(e) => setRequesterName(e.target.value)}
-              placeholder="Optional stakeholder name"
+              placeholder={t.ai.requesterPlaceholder}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
             />
           </div>
@@ -351,18 +357,18 @@ function TaskBriefCard({
                 className="size-3.5 accent-indigo-600"
               />
               <CalendarClock className="size-3.5 text-[var(--wl-muted)]" />
-              Also create recurring rule
+              {t.ai.alsoCreateRecurring}
             </label>
             {createRecurring && (
               <select
                 disabled={Boolean(savedTaskId)}
                 value={cadence}
                 onChange={(e) => setCadence(e.target.value as RecurringCadence)}
-                className="mt-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1 text-xs capitalize text-[var(--wl-text)]"
+                className="mt-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1 text-xs text-[var(--wl-text)]"
               >
                 {RECURRING_CADENCES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {t.cadence[c]}
                   </option>
                 ))}
               </select>
@@ -372,7 +378,7 @@ function TaskBriefCard({
 
         <div>
           <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-            Description / Brief
+            {t.ai.fieldDescription}
           </label>
           <textarea
             rows={2}
@@ -397,7 +403,7 @@ function TaskBriefCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
           >
             <ExternalLink className="size-3.5" />
-            Open Task
+            {t.ai.openTask}
           </button>
         ) : (
           <button
@@ -406,7 +412,7 @@ function TaskBriefCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           >
             <Check className="size-3.5" />
-            {busy ? 'Saving...' : 'Confirm & Save'}
+            {busy ? t.common.saving : t.ai.confirmAndSave}
           </button>
         )}
       </div>
@@ -423,6 +429,7 @@ function RevisionItemsCard({
   messageId: string | null;
   onCloseDrawer: () => void;
 }) {
+  const { t } = useLocale();
   const {
     mode,
     tasks,
@@ -536,7 +543,7 @@ function RevisionItemsCard({
 
       setAppliedTaskId(taskId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to apply revision checklist');
+      setError(err instanceof Error ? err.message : t.ai.errApplyRevision);
     } finally {
       setBusy(false);
     }
@@ -550,13 +557,13 @@ function RevisionItemsCard({
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-300">
           <GitPullRequestDraft className="size-3.5" />
-          Draft Checklist — Revision Items
+          {t.ai.cardRevisionTitle}
           {p.activeVersionNumber ? ` (v${p.activeVersionNumber})` : ''}
         </span>
         {appliedTaskId && (
           <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 className="size-3" />
-            Applied
+            {t.ai.appliedBadge}
           </span>
         )}
       </div>
@@ -565,7 +572,7 @@ function RevisionItemsCard({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Target Task
+              {t.ai.targetTask}
             </label>
             <select
               required
@@ -574,10 +581,10 @@ function RevisionItemsCard({
               onChange={(e) => setTaskId(e.target.value)}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1.5 text-xs text-[var(--wl-text)]"
             >
-              <option value="">Select task...</option>
-              {tasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
+              <option value="">{t.ai.selectTask}</option>
+              {tasks.map((task) => (
+                <option key={task.id} value={task.id}>
+                  {task.title}
                 </option>
               ))}
             </select>
@@ -585,7 +592,7 @@ function RevisionItemsCard({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Target Status
+              {t.ai.targetStatus}
             </label>
             <select
               disabled={Boolean(appliedTaskId)}
@@ -595,8 +602,8 @@ function RevisionItemsCard({
               }
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1.5 text-xs text-[var(--wl-text)]"
             >
-              <option value="revision_needed">revision_needed</option>
-              <option value="in_progress">in_progress</option>
+              <option value="revision_needed">{t.status.revision_needed}</option>
+              <option value="in_progress">{t.status.in_progress}</option>
             </select>
           </div>
         </div>
@@ -604,7 +611,7 @@ function RevisionItemsCard({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label className="text-[11px] font-medium text-[var(--wl-muted)]">
-              Checklist Items ({items.length})
+              {t.ai.checklistItemsCount(items.length)}
             </label>
             {!appliedTaskId && (
               <button
@@ -613,7 +620,7 @@ function RevisionItemsCard({
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
               >
                 <Plus className="size-3" />
-                Add row
+                {t.ai.addRow}
               </button>
             )}
           </div>
@@ -627,14 +634,14 @@ function RevisionItemsCard({
                   disabled={Boolean(appliedTaskId)}
                   value={item.content}
                   onChange={(e) => updateItem(idx, e.target.value)}
-                  placeholder={`Revision point #${idx + 1}`}
+                  placeholder={t.ai.revisionPointPlaceholder(idx + 1)}
                   className="flex-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
                 />
                 {!appliedTaskId && items.length > 1 && (
                   <button
                     type="button"
                     onClick={() => removeItem(idx)}
-                    aria-label="Remove revision row"
+                    aria-label={t.ai.removeRowAria}
                     className="rounded p-1 text-[var(--wl-muted)] hover:text-red-500"
                   >
                     <Trash2 className="size-3.5" />
@@ -646,7 +653,7 @@ function RevisionItemsCard({
                 disabled={Boolean(appliedTaskId)}
                 value={item.sourceNote ?? ''}
                 onChange={(e) => updateItemNote(idx, e.target.value)}
-                placeholder="Optional details / steps..."
+                placeholder={t.ai.revisionNotePlaceholder}
                 className="w-full resize-y rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-[11px] text-[var(--wl-text)] outline-none focus:border-amber-500"
               />
             </div>
@@ -667,7 +674,7 @@ function RevisionItemsCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
           >
             <ExternalLink className="size-3.5" />
-            Open Task
+            {t.ai.openTask}
           </button>
         ) : (
           <button
@@ -676,7 +683,7 @@ function RevisionItemsCard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60"
           >
             <Check className="size-3.5" />
-            {busy ? 'Applying...' : 'Confirm & Apply Checklist'}
+            {busy ? t.common.saving : t.ai.confirmAndApply}
           </button>
         )}
       </div>
@@ -691,6 +698,7 @@ function ReviewMessageCard({
   card: AiReviewMessageDraftCard;
   messageId: string | null;
 }) {
+  const { t } = useLocale();
   const { mode, createShareLink } = useWorkspace();
   const p = card.proposal;
 
@@ -721,15 +729,12 @@ function ReviewMessageCard({
         const fullUrl = `${origin}${created.sharePath}`;
         setBody((prev) =>
           prev.includes('/r/{token}')
-            ? prev.replace(
-                /\[Gunakan tombol .*?\]/,
-                `Link review interaktif: ${fullUrl}`,
-              )
+            ? prev.replace(/\[Gunakan tombol .*?\]/, `Link review interaktif: ${fullUrl}`)
             : `${prev.trim()}\n\nLink review interaktif: ${fullUrl}`,
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create share link');
+      setError(err instanceof Error ? err.message : t.ai.errCreateLink);
     } finally {
       setLinkBusy(false);
     }
@@ -774,7 +779,8 @@ function ReviewMessageCard({
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
           <MessageSquareText className="size-3.5" />
-          Message Draft{p.taskTitle ? ` — ${p.taskTitle}` : ''}
+          {t.ai.cardMessageTitle}
+          {p.taskTitle ? ` — ${p.taskTitle}` : ''}
         </span>
 
         <div className="flex items-center gap-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-0.5">
@@ -799,7 +805,7 @@ function ReviewMessageCard({
       {channel === 'email' && (
         <div className="mb-2">
           <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-            Subject
+            {t.ai.subject}
           </label>
           <input
             type="text"
@@ -828,7 +834,7 @@ function ReviewMessageCard({
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-60"
           >
             <Link2 className="size-3.5" />
-            {linkBusy ? 'Generating...' : 'Generate & Insert Share Link'}
+            {linkBusy ? t.ai.generatingLink : t.ai.generateInsertLink}
           </button>
         ) : (
           <span />
@@ -840,7 +846,7 @@ function ReviewMessageCard({
           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          {copied ? 'Copied' : 'Copy Message'}
+          {copied ? t.common.copied : t.ai.copyMessage}
         </button>
       </div>
     </div>

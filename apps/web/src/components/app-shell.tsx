@@ -23,26 +23,18 @@ import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 import { AiDrawer } from './ai-drawer';
+import { useLocale } from './locale-provider';
 import { NewTaskModal } from './new-task-modal';
 import { ProjectModal } from './project-modal';
 import { TaskDetailDrawer } from './task-detail-drawer';
 import { useTheme } from './theme-provider';
 import { useWorkspace } from './workspace-context';
 
-const NAV_ITEMS = [
-  { href: '/today', label: 'Today', icon: CheckSquare },
-  { href: '/projects', label: 'Projects', icon: FolderKanban },
-  { href: '/board', label: 'Board', icon: Kanban },
-  { href: '/recurring', label: 'Recurring', icon: CalendarClock },
-  { href: '/notifications', label: 'Notifications', icon: Bell },
-  { href: '/archive', label: 'Archive', icon: Archive },
-  { href: '/settings', label: 'Settings', icon: Settings },
-];
-
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { locale, toggleLocale, t } = useLocale();
   const {
     mode,
     userEmail,
@@ -56,6 +48,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     unreadNotificationsCount,
     markNotificationsRead,
   } = useWorkspace();
+
+  const navItems = [
+    { href: '/today', label: t.nav.today, icon: CheckSquare },
+    { href: '/projects', label: t.nav.projects, icon: FolderKanban },
+    { href: '/board', label: t.nav.board, icon: Kanban },
+    { href: '/recurring', label: t.nav.recurring, icon: CalendarClock },
+    { href: '/notifications', label: t.nav.notifications, icon: Bell },
+    { href: '/archive', label: t.nav.archive, icon: Archive },
+    { href: '/settings', label: t.nav.settings, icon: Settings },
+  ];
 
   const activeProjects = projects.filter((p) => !p.isArchived);
 
@@ -96,18 +98,30 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle color theme"
-            className="rounded-md border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
-          >
-            {resolvedTheme === 'dark' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleLocale}
+              aria-label={t.common.switchLanguage}
+              title={t.common.switchLanguage}
+              className="mono-num rounded-md border border-[var(--wl-border)] px-1.5 py-1 text-[10px] font-semibold uppercase text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              {locale.toUpperCase()}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={t.nav.toggleThemeLabel}
+              className="rounded-md border border-[var(--wl-border)] p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              {resolvedTheme === 'dark' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+            </button>
+          </div>
         </div>
 
         <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-none md:flex-col md:py-3">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
             const showUnreadBadge = item.href === '/notifications' && unreadNotificationsCount > 0;
@@ -139,13 +153,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="hidden border-t border-[var(--wl-border)] px-3 py-3 md:flex md:flex-1 md:flex-col">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--wl-muted)]">
-              Projects
+              {t.common.projects}
             </span>
             <button
               type="button"
               onClick={openNewProject}
-              aria-label="New project"
-              title="New project"
+              aria-label={t.nav.newProjectTitle}
+              title={t.nav.newProjectTitle}
               className="rounded p-0.5 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <Plus className="size-3.5" />
@@ -158,14 +172,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={openNewProject}
               className="rounded-lg border border-dashed border-[var(--wl-border)] px-2.5 py-2 text-left text-[11px] font-medium text-[var(--wl-muted)] transition hover:border-indigo-500/50 hover:text-[var(--wl-text)]"
             >
-              + Create project
+              {t.nav.createProject}
             </button>
           ) : (
             <div className="max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
               {activeProjects.map((project) => {
                 const active = pathname === `/projects/${project.id}`;
                 const openCount = tasks.filter(
-                  (t) => t.projectId === project.id && t.status !== 'done',
+                  (taskItem) => taskItem.projectId === project.id && taskItem.status !== 'done',
                 ).length;
                 return (
                   <Link
@@ -196,7 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="hidden border-t border-[var(--wl-border)] p-3 md:block">
           <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="truncate text-[var(--wl-muted)]">{userEmail ?? 'Local session'}</span>
+            <span className="truncate text-[var(--wl-muted)]">{userEmail ?? t.nav.localSession}</span>
             <span
               className={cn(
                 'rounded px-1.5 py-0.5 font-medium uppercase',
@@ -215,7 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <LogOut className="size-3.5" />
-              Sign out
+              {t.nav.signOut}
             </button>
           )}
         </div>
@@ -224,16 +238,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between gap-3 border-b border-[var(--wl-border)] bg-[var(--wl-surface)] px-4 py-3 sm:px-6">
           <p className="text-xs text-[var(--wl-muted)]">
-            {mode === 'preview'
-              ? 'Preview Mode — configure .env to connect Supabase PostgreSQL and Cloudflare R2'
-              : 'Personal Workspace'}
+            {mode === 'preview' ? t.nav.previewBanner : t.nav.personalWorkspace}
           </p>
 
           <div className="relative flex items-center gap-2">
             <button
               type="button"
               onClick={() => setBellOpen((prev) => !prev)}
-              aria-label="Open notifications popover"
+              aria-label={t.nav.notificationsBellLabel}
               className="relative inline-flex items-center justify-center rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-2 text-[var(--wl-muted)] transition hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <Bell className="size-4" />
@@ -248,7 +260,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="absolute top-11 right-0 z-40 w-80 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3 shadow-xl sm:w-96">
                 <div className="mb-2 flex items-center justify-between border-b border-[var(--wl-border)] pb-2">
                   <span className="text-xs font-semibold text-[var(--wl-text)]">
-                    Notifications ({unreadNotificationsCount} unread)
+                    {t.nav.notificationsCount(unreadNotificationsCount)}
                   </span>
                   {unreadNotificationsCount > 0 && (
                     <button
@@ -257,14 +269,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                     >
                       <CheckCheck className="size-3" />
-                      Mark all read
+                      {t.nav.markAllRead}
                     </button>
                   )}
                 </div>
 
                 {notifications.length === 0 ? (
                   <p className="py-4 text-center text-xs text-[var(--wl-muted)]">
-                    No notifications yet.
+                    {t.nav.noNotificationsYet}
                   </p>
                 ) : (
                   <div className="max-h-72 space-y-1.5 overflow-y-auto">
@@ -300,7 +312,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onClick={() => setBellOpen(false)}
                     className="text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                   >
-                    View all notifications
+                    {t.nav.viewAllNotifications}
                   </Link>
                 </div>
               </div>
@@ -310,7 +322,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => openAiDrawer()}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 dark:text-indigo-300"
-              title="Open Workloop AI (Ctrl/Cmd + J)"
+              title={t.nav.aiTooltip}
             >
               <Sparkles className="size-3.5" />
               <span className="hidden sm:inline">Workloop AI</span>
@@ -322,7 +334,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
             >
               <Plus className="size-3.5" />
-              New Task
+              {t.nav.newTask}
             </button>
           </div>
         </header>

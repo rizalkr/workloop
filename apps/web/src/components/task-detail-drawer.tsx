@@ -2,7 +2,6 @@
 
 import {
   TASK_STATUSES,
-  TASK_STATUS_LABELS,
   type TaskDetailDto,
   type TaskStatus,
 } from '@workloop/shared';
@@ -26,10 +25,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { useLocale } from './locale-provider';
 import { formatDueShort, PriorityText, StatusBadge, TagPill } from './task-badges';
 import { useWorkspace } from './workspace-context';
 
 export function TaskDetailDrawer() {
+  const { t, dateLocale } = useLocale();
   const {
     selectedTaskId,
     closeTask,
@@ -110,7 +111,7 @@ export function TaskDetailDrawer() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setFeedbackMsg(err instanceof Error ? err.message : 'Failed to load task details');
+          setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errLoadDetails);
         }
       })
       .finally(() => {
@@ -120,6 +121,8 @@ export function TaskDetailDrawer() {
     return () => {
       cancelled = true;
     };
+    // Keep error fallback independent of locale object identity to avoid refetching on language switch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTaskId, loadTaskDetail]);
 
   if (!selectedTaskId) return null;
@@ -161,7 +164,7 @@ export function TaskDetailDrawer() {
       setChangelog('');
       setShowRoundForm(false);
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to submit revision round');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errSubmitRound);
     } finally {
       setBusy(false);
     }
@@ -178,7 +181,7 @@ export function TaskDetailDrawer() {
       });
       if (updated) setDetail(updated);
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to update decision');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDecision);
     } finally {
       setBusy(false);
     }
@@ -207,7 +210,7 @@ export function TaskDetailDrawer() {
       setReviseItemText('');
       setReviseItemNote('');
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to request revision');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errRequestRevision);
     } finally {
       setBusy(false);
     }
@@ -226,7 +229,7 @@ export function TaskDetailDrawer() {
       setNewItemText('');
       setNewItemNote('');
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to add checklist item');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errAddChecklist);
     }
   }
 
@@ -250,7 +253,7 @@ export function TaskDetailDrawer() {
       if (refreshed) setDetail(refreshed);
       setEditingItemId(null);
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to update checklist item');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateChecklist);
     } finally {
       setBusy(false);
     }
@@ -308,7 +311,7 @@ export function TaskDetailDrawer() {
             }
           : prev,
       );
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to update checklist item');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateChecklist);
     }
   }
 
@@ -320,7 +323,7 @@ export function TaskDetailDrawer() {
       const refreshed = await loadTaskDetail(detail.id);
       if (refreshed) setDetail(refreshed);
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to delete checklist item');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errDeleteChecklist);
     }
   }
 
@@ -336,7 +339,7 @@ export function TaskDetailDrawer() {
       const refreshed = await loadTaskDetail(detail.id);
       if (refreshed) setDetail(refreshed);
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Upload failed');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpload);
     } finally {
       setBusy(false);
     }
@@ -354,7 +357,7 @@ export function TaskDetailDrawer() {
       const url = await getAttachmentDownloadUrl(attachmentId);
       if (url) window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Could not open attachment');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errOpenAttachment);
     }
   }
 
@@ -380,7 +383,7 @@ export function TaskDetailDrawer() {
       setShareLabel('');
       setSharePin('');
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to create share link');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errCreateShareLink);
     } finally {
       setBusy(false);
     }
@@ -408,7 +411,7 @@ export function TaskDetailDrawer() {
       if (refreshed) setDetail(refreshed);
       setRemindLocal('');
     } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to schedule reminder');
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errScheduleReminder);
     } finally {
       setBusy(false);
     }
@@ -421,14 +424,14 @@ export function TaskDetailDrawer() {
     if (refreshed) setDetail(refreshed);
   }
 
-  const dueInfo = detail ? formatDueShort(detail.dueAt) : null;
+  const dueInfo = detail ? formatDueShort(detail.dueAt, dateLocale) : null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Task details"
+      aria-label={t.taskDetail.drawerAria}
     >
       <div className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--wl-border)] px-5 py-3.5">
@@ -449,7 +452,7 @@ export function TaskDetailDrawer() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
               >
                 <Link2 className="size-3.5" />
-                Share
+                {t.taskDetail.share}
               </button>
             )}
             {detail && detail.status !== 'done' && (
@@ -459,13 +462,13 @@ export function TaskDetailDrawer() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700"
               >
                 <CheckCircle2 className="size-3.5" />
-                Mark as Done
+                {t.common.markAsDone}
               </button>
             )}
             <button
               type="button"
               onClick={closeTask}
-              aria-label="Close drawer"
+              aria-label={t.taskDetail.closeDrawerAria}
               className="rounded-md p-1.5 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
               <X className="size-4" />
@@ -475,9 +478,9 @@ export function TaskDetailDrawer() {
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
           {loading && !detail ? (
-            <p className="text-xs text-[var(--wl-muted)]">Loading task details...</p>
+            <p className="text-xs text-[var(--wl-muted)]">{t.taskDetail.loadingDetails}</p>
           ) : !detail ? (
-            <p className="text-xs text-[var(--wl-muted)]">Task not found.</p>
+            <p className="text-xs text-[var(--wl-muted)]">{t.taskDetail.notFound}</p>
           ) : (
             <>
               <div>
@@ -494,10 +497,14 @@ export function TaskDetailDrawer() {
                         dueInfo.isOverdue && detail.status !== 'done' && 'text-red-600 dark:text-red-400',
                       )}
                     >
-                      Due {dueInfo.label}
+                      {t.common.due} {dueInfo.label}
                     </span>
                   )}
-                  {detail.requesterName && <span>Requester: {detail.requesterName}</span>}
+                  {detail.requesterName && (
+                    <span>
+                      {t.taskDetail.requesterPrefix} {detail.requesterName}
+                    </span>
+                  )}
                 </div>
                 {detail.tags.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
@@ -511,7 +518,7 @@ export function TaskDetailDrawer() {
               <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                    Workflow Status
+                    {t.taskDetail.workflowStatus}
                   </label>
                   <select
                     value={detail.status}
@@ -520,7 +527,7 @@ export function TaskDetailDrawer() {
                   >
                     {TASK_STATUSES.map((status) => (
                       <option key={status} value={status}>
-                        {TASK_STATUS_LABELS[status]}
+                        {t.status[status]}
                       </option>
                     ))}
                   </select>
@@ -529,7 +536,7 @@ export function TaskDetailDrawer() {
                 <div className="flex items-end justify-between gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
                     <Upload className="size-3.5" />
-                    {busy ? 'Uploading...' : 'Attach File (R2)'}
+                    {busy ? t.taskDetail.uploading : t.taskDetail.attachFile}
                     <input type="file" className="hidden" disabled={busy} onChange={handleFileUpload} />
                   </label>
 
@@ -539,7 +546,7 @@ export function TaskDetailDrawer() {
                     className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
                   >
                     <GitCommitHorizontal className="size-3.5" />
-                    Submit v{detail.currentRoundNumber + 1}
+                    {t.taskDetail.submitRound(detail.currentRoundNumber + 1)}
                   </button>
                 </div>
               </div>
@@ -547,30 +554,26 @@ export function TaskDetailDrawer() {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/20 bg-indigo-500/5 px-3 py-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
                   <Sparkles className="size-3.5" />
-                  Workloop AI Actions
+                  {t.taskDetail.aiActionsLabel}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
-                      openAiDrawer(
-                        `Pecah feedback revisi untuk task "${detail.title}" (taskId: ${detail.id}) menjadi checklist revisi:\n`,
-                      )
+                      openAiDrawer(t.taskDetail.aiPromptSplit(detail.title, detail.id))
                     }
                     className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
                   >
-                    Split Feedback
+                    {t.taskDetail.splitFeedback}
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      openAiDrawer(
-                        `Buatkan draft pesan WhatsApp siap review untuk task "${detail.title}" (taskId: ${detail.id}) dengan menyertakan info share link.`,
-                      )
+                      openAiDrawer(t.taskDetail.aiPromptDraftMsg(detail.title, detail.id))
                     }
                     className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
                   >
-                    Draft Review Msg
+                    {t.taskDetail.draftReviewMsg}
                   </button>
                 </div>
               </div>
@@ -579,14 +582,14 @@ export function TaskDetailDrawer() {
                 <section className="space-y-3 rounded-lg border border-indigo-500/35 bg-[var(--wl-bg)] p-4">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold text-[var(--wl-text)]">
-                      Stakeholder Deliverable Review Link (/r/[token])
+                      {t.taskDetail.sharePanelTitle}
                     </p>
                     <button
                       type="button"
                       onClick={() => setShowSharePanel(false)}
                       className="text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
                     >
-                      Close
+                      {t.common.close}
                     </button>
                   </div>
 
@@ -595,7 +598,7 @@ export function TaskDetailDrawer() {
                       type="text"
                       value={shareLabel}
                       onChange={(e) => setShareLabel(e.target.value)}
-                      placeholder="Label (e.g., Manager Review)"
+                      placeholder={t.taskDetail.shareLabelPlaceholder}
                       className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                     />
                     <input
@@ -603,7 +606,7 @@ export function TaskDetailDrawer() {
                       inputMode="numeric"
                       value={sharePin}
                       onChange={(e) => setSharePin(e.target.value)}
-                      placeholder="Optional PIN (4-8 digits)"
+                      placeholder={t.taskDetail.sharePinPlaceholder}
                       className="mono-num rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                     />
                     <select
@@ -611,10 +614,10 @@ export function TaskDetailDrawer() {
                       onChange={(e) => setShareExpiryDays(e.target.value)}
                       className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
                     >
-                      <option value="7">Expires in 7 days</option>
-                      <option value="14">Expires in 14 days</option>
-                      <option value="30">Expires in 30 days</option>
-                      <option value="never">No expiration</option>
+                      <option value="7">{t.taskDetail.expires7Days}</option>
+                      <option value="14">{t.taskDetail.expires14Days}</option>
+                      <option value="30">{t.taskDetail.expires30Days}</option>
+                      <option value="never">{t.common.noExpiration}</option>
                     </select>
 
                     <label className="flex items-center gap-2 text-xs text-[var(--wl-muted)] sm:col-span-2">
@@ -624,7 +627,7 @@ export function TaskDetailDrawer() {
                         onChange={(e) => setShareCanRevise(e.target.checked)}
                         className="size-3.5 accent-indigo-600"
                       />
-                      Allow stakeholder to Approve / Request Revision
+                      {t.taskDetail.allowApproveRevise}
                     </label>
 
                     <button
@@ -632,14 +635,14 @@ export function TaskDetailDrawer() {
                       disabled={busy}
                       className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
                     >
-                      Create Review Link
+                      {t.taskDetail.createReviewLink}
                     </button>
                   </form>
 
                   {revealedShareUrl && (
                     <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
                       <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                        Share URL created (copy now — token is hashed on server):
+                        {t.taskDetail.shareCreatedHint}
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
                         <code className="mono-num flex-1 truncate rounded border border-emerald-500/30 bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] text-[var(--wl-text)]">
@@ -651,7 +654,7 @@ export function TaskDetailDrawer() {
                           className="inline-flex items-center gap-1 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] text-[var(--wl-text)]"
                         >
                           {copiedShare ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-                          {copiedShare ? 'Copied' : 'Copy'}
+                          {copiedShare ? t.common.copied : t.common.copy}
                         </button>
                       </div>
                     </div>
@@ -666,7 +669,7 @@ export function TaskDetailDrawer() {
                         >
                           <div className="flex items-center gap-2 truncate">
                             <span className="font-medium text-[var(--wl-text)]">
-                              {link.label || 'Review Link'}
+                              {link.label || t.taskDetail.reviewLinkFallback}
                             </span>
                             {link.hasPin && (
                               <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] text-indigo-600 dark:text-indigo-300">
@@ -675,7 +678,7 @@ export function TaskDetailDrawer() {
                             )}
                             {link.revokedAt && (
                               <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400">
-                                Revoked
+                                {t.common.revoked}
                               </span>
                             )}
                           </div>
@@ -685,7 +688,7 @@ export function TaskDetailDrawer() {
                               onClick={() => void revokeShareLink(link.id)}
                               className="text-red-600 hover:underline dark:text-red-400"
                             >
-                              Revoke
+                              {t.common.revoke}
                             </button>
                           )}
                         </div>
@@ -698,7 +701,7 @@ export function TaskDetailDrawer() {
               {detail.description && (
                 <div className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3.5">
                   <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
-                    Description
+                    {t.taskDetail.descriptionHeading}
                   </p>
                   <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--wl-text)]">
                     {detail.description}
@@ -717,8 +720,10 @@ export function TaskDetailDrawer() {
                   <div className="flex items-center gap-2 text-xs text-indigo-700 dark:text-indigo-300">
                     <Sparkles className="size-4 shrink-0" />
                     <span>
-                      All checklist items in v{latestRound?.versionNumber} are resolved. Ready to submit
-                      v{detail.currentRoundNumber + 1}?
+                      {t.taskDetail.allItemsResolved(
+                        latestRound?.versionNumber ?? 1,
+                        detail.currentRoundNumber + 1,
+                      )}
                     </span>
                   </div>
                   <button
@@ -726,7 +731,7 @@ export function TaskDetailDrawer() {
                     onClick={() => setShowRoundForm(true)}
                     className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
                   >
-                    Submit v{detail.currentRoundNumber + 1}
+                    {t.taskDetail.submitRound(detail.currentRoundNumber + 1)}
                   </button>
                 </div>
               )}
@@ -737,20 +742,20 @@ export function TaskDetailDrawer() {
                   className="space-y-3 rounded-lg border border-indigo-500/40 bg-[var(--wl-bg)] p-4"
                 >
                   <p className="text-xs font-semibold text-[var(--wl-text)]">
-                    Submit Deliverable Round v{detail.currentRoundNumber + 1}
+                    {t.taskDetail.submitRoundTitle(detail.currentRoundNumber + 1)}
                   </p>
                   <input
                     type="url"
                     value={previewUrl}
                     onChange={(e) => setPreviewUrl(e.target.value)}
-                    placeholder="Preview / Dashboard URL (https://...)"
+                    placeholder={t.taskDetail.previewUrlPlaceholder}
                     className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                   />
                   <textarea
                     rows={2}
                     value={changelog}
                     onChange={(e) => setChangelog(e.target.value)}
-                    placeholder="Summary changelog for this deliverable..."
+                    placeholder={t.taskDetail.changelogPlaceholder}
                     className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                   />
                   <div className="flex justify-end gap-2">
@@ -759,14 +764,14 @@ export function TaskDetailDrawer() {
                       onClick={() => setShowRoundForm(false)}
                       className="rounded-md border border-[var(--wl-border)] px-3 py-1.5 text-xs text-[var(--wl-muted)]"
                     >
-                      Cancel
+                      {t.common.cancel}
                     </button>
                     <button
                       type="submit"
                       disabled={busy}
                       className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
                     >
-                      Save Round v{detail.currentRoundNumber + 1}
+                      {t.taskDetail.saveRound(detail.currentRoundNumber + 1)}
                     </button>
                   </div>
                 </form>
@@ -776,7 +781,7 @@ export function TaskDetailDrawer() {
                 <section className="space-y-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
                     <Paperclip className="size-3.5" />
-                    Private R2 Attachments ({detail.attachments.length})
+                    {t.taskDetail.attachmentsHeading(detail.attachments.length)}
                   </h3>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {detail.attachments.map((att) => (
@@ -799,7 +804,7 @@ export function TaskDetailDrawer() {
                           <button
                             type="button"
                             onClick={() => void handleDeleteAttachment(att.id)}
-                            aria-label={`Delete ${att.originalFilename}`}
+                            aria-label={`${t.common.delete} ${att.originalFilename}`}
                             className="text-[var(--wl-muted)] hover:text-red-500"
                           >
                             <Trash2 className="size-3" />
@@ -813,13 +818,12 @@ export function TaskDetailDrawer() {
 
               <section className="space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
-                  Revision Rounds ({detail.revisionRounds.length})
+                  {t.taskDetail.revisionRoundsHeading(detail.revisionRounds.length)}
                 </h3>
 
                 {detail.revisionRounds.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-                    No revision rounds yet. Personal tasks can be completed directly with Mark as Done, or
-                    click Submit v1 to track deliverables and checklists.
+                    {t.taskDetail.noRevisionRounds}
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -845,7 +849,7 @@ export function TaskDetailDrawer() {
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                             >
-                              Preview
+                              {t.taskDetail.preview}
                               <ExternalLink className="size-3" />
                             </a>
                           )}
@@ -864,7 +868,7 @@ export function TaskDetailDrawer() {
                               className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
                             >
                               <Check className="size-3" />
-                              Approve
+                              {t.taskDetail.approve}
                             </button>
                             <button
                               type="button"
@@ -873,7 +877,7 @@ export function TaskDetailDrawer() {
                               className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
                             >
                               <CheckCircle2 className="size-3" />
-                              Approve &amp; Done
+                              {t.taskDetail.approveAndDone}
                             </button>
                             <button
                               type="button"
@@ -884,7 +888,7 @@ export function TaskDetailDrawer() {
                               className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
                             >
                               <RotateCcw className="size-3" />
-                              Request Revision
+                              {t.taskDetail.requestRevision}
                             </button>
                           </div>
                         )}
@@ -898,14 +902,14 @@ export function TaskDetailDrawer() {
                               type="text"
                               value={reviseItemText}
                               onChange={(e) => setReviseItemText(e.target.value)}
-                              placeholder="Optional initial revision item..."
+                              placeholder={t.taskDetail.initialReviseItemPlaceholder}
                               className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
                             />
                             <textarea
                               rows={2}
                               value={reviseItemNote}
                               onChange={(e) => setReviseItemNote(e.target.value)}
-                              placeholder="Optional details / steps to fix..."
+                              placeholder={t.taskDetail.reviseNotePlaceholder}
                               className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-amber-500"
                             />
                             <div className="flex justify-end">
@@ -914,7 +918,7 @@ export function TaskDetailDrawer() {
                                 disabled={busy}
                                 className="rounded-md bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
                               >
-                                Mark Revision Needed
+                                {t.taskDetail.markRevisionNeeded}
                               </button>
                             </div>
                           </form>
@@ -934,14 +938,14 @@ export function TaskDetailDrawer() {
                                       required
                                       value={editItemContent}
                                       onChange={(e) => setEditItemContent(e.target.value)}
-                                      placeholder="Checklist item title..."
+                                      placeholder={t.taskDetail.editItemTitlePlaceholder}
                                       className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                                     />
                                     <textarea
                                       rows={3}
                                       value={editItemNote}
                                       onChange={(e) => setEditItemNote(e.target.value)}
-                                      placeholder="Details / steps to do..."
+                                      placeholder={t.taskDetail.editItemNotePlaceholder}
                                       className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                                     />
                                     <div className="flex items-center justify-end gap-1.5">
@@ -950,14 +954,14 @@ export function TaskDetailDrawer() {
                                         onClick={() => setEditingItemId(null)}
                                         className="rounded-md border border-[var(--wl-border)] px-2 py-1 text-[11px] text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
                                       >
-                                        Cancel
+                                        {t.common.cancel}
                                       </button>
                                       <button
                                         type="submit"
                                         disabled={busy || !editItemContent.trim()}
                                         className="rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
                                       >
-                                        Save
+                                        {t.common.save}
                                       </button>
                                     </div>
                                   </form>
@@ -996,7 +1000,7 @@ export function TaskDetailDrawer() {
                                       <button
                                         type="button"
                                         onClick={() => startEditItem(item)}
-                                        aria-label="Edit revision item"
+                                        aria-label={t.taskDetail.editItemAria}
                                         className="p-0.5 text-[var(--wl-muted)] hover:text-indigo-500"
                                       >
                                         <Pencil className="size-3" />
@@ -1004,7 +1008,7 @@ export function TaskDetailDrawer() {
                                       <button
                                         type="button"
                                         onClick={() => void handleDeleteItem(round.id, item.id)}
-                                        aria-label="Delete revision item"
+                                        aria-label={t.taskDetail.deleteItemAria}
                                         className="p-0.5 text-[var(--wl-muted)] hover:text-red-500"
                                       >
                                         <Trash2 className="size-3" />
@@ -1026,14 +1030,14 @@ export function TaskDetailDrawer() {
                               type="text"
                               value={newItemText}
                               onChange={(e) => setNewItemText(e.target.value)}
-                              placeholder="Checklist item (e.g., Perbaiki profile armada)..."
+                              placeholder={t.taskDetail.newItemPlaceholder}
                               className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                             />
                             <textarea
                               rows={2}
                               value={newItemNote}
                               onChange={(e) => setNewItemNote(e.target.value)}
-                              placeholder="Optional details / what needs to be done..."
+                              placeholder={t.taskDetail.newItemNotePlaceholder}
                               className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                             />
                             <div className="flex justify-end">
@@ -1043,7 +1047,7 @@ export function TaskDetailDrawer() {
                                 className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-50"
                               >
                                 <Plus className="size-3" />
-                                Add
+                                {t.common.add}
                               </button>
                             </div>
                           </form>
@@ -1057,7 +1061,7 @@ export function TaskDetailDrawer() {
               <section className="space-y-3">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
                   <BellRing className="size-3.5" />
-                  Reminders ({detail.reminders.length})
+                  {t.taskDetail.remindersHeading(detail.reminders.length)}
                 </h3>
 
                 <form
@@ -1078,7 +1082,7 @@ export function TaskDetailDrawer() {
                       onChange={(e) => setRemindPush(e.target.checked)}
                       className="size-3.5 accent-indigo-600"
                     />
-                    Push
+                    {t.taskDetail.push}
                   </label>
                   <label className="flex items-center gap-1 text-[11px] text-[var(--wl-muted)]">
                     <input
@@ -1087,7 +1091,7 @@ export function TaskDetailDrawer() {
                       onChange={(e) => setRemindEmail(e.target.checked)}
                       className="size-3.5 accent-indigo-600"
                     />
-                    Email
+                    {t.taskDetail.email}
                   </label>
                   <button
                     type="submit"
@@ -1095,7 +1099,7 @@ export function TaskDetailDrawer() {
                     className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700"
                   >
                     <Plus className="size-3" />
-                    Schedule
+                    {t.taskDetail.schedule}
                   </button>
                 </form>
 
@@ -1111,19 +1115,21 @@ export function TaskDetailDrawer() {
                             {rem.kind}
                           </span>
                           <span className="mono-num text-[var(--wl-text)]">
-                            {new Date(rem.remindAt).toLocaleString()}
+                            {new Date(rem.remindAt).toLocaleString(dateLocale)}
                           </span>
                           {rem.channelPush && (
-                            <span className="text-[10px] text-indigo-600 dark:text-indigo-300">Push</span>
+                            <span className="text-[10px] text-indigo-600 dark:text-indigo-300">
+                              {t.taskDetail.push}
+                            </span>
                           )}
                           {rem.channelEmail && (
                             <span className="text-[10px] text-emerald-600 dark:text-emerald-300">
-                              Email
+                              {t.taskDetail.email}
                             </span>
                           )}
                           {rem.sentAt && (
                             <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
-                              Sent
+                              {t.taskDetail.sent}
                             </span>
                           )}
                         </div>
@@ -1131,7 +1137,7 @@ export function TaskDetailDrawer() {
                           <button
                             type="button"
                             onClick={() => void handleDeleteReminder(rem.id)}
-                            aria-label="Cancel reminder"
+                            aria-label={t.taskDetail.cancelReminderAria}
                             className="text-[var(--wl-muted)] hover:text-red-500"
                           >
                             <Trash2 className="size-3.5" />

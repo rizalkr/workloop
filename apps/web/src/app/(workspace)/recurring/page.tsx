@@ -3,27 +3,20 @@
 import {
   RECURRING_CADENCES,
   TASK_PRIORITIES,
-  TASK_PRIORITY_LABELS,
   type RecurringCadence,
   type TaskPriority,
 } from '@workloop/shared';
 import { CalendarClock, Play, Plus, Power, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { useLocale } from '@/components/locale-provider';
 import { PriorityText } from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
-const WEEKDAYS = [
-  { value: 1, label: 'Mon' },
-  { value: 2, label: 'Tue' },
-  { value: 3, label: 'Wed' },
-  { value: 4, label: 'Thu' },
-  { value: 5, label: 'Fri' },
-  { value: 6, label: 'Sat' },
-  { value: 0, label: 'Sun' },
-];
+const WEEKDAY_VALUES = [1, 2, 3, 4, 5, 6, 0] as const;
 
 export default function RecurringPage() {
+  const { t, dateLocale } = useLocale();
   const {
     recurringRules,
     projects,
@@ -85,9 +78,9 @@ export default function RecurringPage() {
       setTitleTemplate('');
       setDescriptionTemplate('');
       setDefaultTagIds([]);
-      setMessage('Recurring schedule saved.');
+      setMessage(t.recurring.savedMessage);
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to create recurring rule');
+      setMessage(err instanceof Error ? err.message : t.recurring.errCreate);
     } finally {
       setBusy(false);
     }
@@ -99,11 +92,11 @@ export default function RecurringPage() {
     try {
       const task = await runRecurringRuleNow(ruleId);
       if (task) {
-        setMessage(`Spawned task: ${task.title}`);
+        setMessage(t.recurring.spawnedMessage(task.title));
         openTask(task.id);
       }
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to run rule');
+      setMessage(err instanceof Error ? err.message : t.recurring.errRun);
     } finally {
       setBusy(false);
     }
@@ -113,11 +106,9 @@ export default function RecurringPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
-          Recurring Schedules
+          {t.recurring.title}
         </h1>
-        <p className="text-xs text-[var(--wl-muted)]">
-          Automate daily, weekly, and monthly recurring tasks via pg_cron or trigger manually anytime.
-        </p>
+        <p className="text-xs text-[var(--wl-muted)]">{t.recurring.subtitle}</p>
       </div>
 
       {message && (
@@ -132,34 +123,36 @@ export default function RecurringPage() {
       >
         <div className="flex items-center gap-2">
           <CalendarClock className="size-4 text-indigo-500" />
-          <h2 className="text-sm font-semibold text-[var(--wl-text)]">New Recurring Rule</h2>
+          <h2 className="text-sm font-semibold text-[var(--wl-text)]">
+            {t.recurring.newRuleTitle}
+          </h2>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="md:col-span-2">
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Title Template (supports {'{{date}}'} and {'{{month}}'})
+              {t.recurring.titleTemplateLabel}
             </label>
             <input
               type="text"
               required
               value={titleTemplate}
               onChange={(e) => setTitleTemplate(e.target.value)}
-              placeholder="e.g., Weekly Status Report ({{date}})"
+              placeholder={t.recurring.titleTemplatePlaceholder}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Project
+              {t.common.project}
             </label>
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
             >
-              <option value="">Personal / None</option>
+              <option value="">{t.common.personalNone}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -172,16 +165,16 @@ export default function RecurringPage() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Cadence
+              {t.recurring.cadenceLabel}
             </label>
             <select
               value={cadence}
               onChange={(e) => setCadence(e.target.value as RecurringCadence)}
-              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] capitalize"
+              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)]"
             >
               {RECURRING_CADENCES.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {t.cadence[c]}
                 </option>
               ))}
             </select>
@@ -189,7 +182,7 @@ export default function RecurringPage() {
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Every (interval)
+              {t.recurring.intervalLabel}
             </label>
             <input
               type="number"
@@ -203,7 +196,7 @@ export default function RecurringPage() {
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Time
+              {t.recurring.timeLabel}
             </label>
             <input
               type="time"
@@ -215,7 +208,7 @@ export default function RecurringPage() {
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Priority
+              {t.common.priority}
             </label>
             <select
               value={priority}
@@ -224,7 +217,7 @@ export default function RecurringPage() {
             >
               {TASK_PRIORITIES.map((p) => (
                 <option key={p} value={p}>
-                  {TASK_PRIORITY_LABELS[p]}
+                  {t.priority[p]}
                 </option>
               ))}
             </select>
@@ -232,7 +225,7 @@ export default function RecurringPage() {
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Timezone
+              {t.recurring.timezoneLabel}
             </label>
             <input
               type="text"
@@ -245,15 +238,17 @@ export default function RecurringPage() {
 
         {cadence === 'weekly' && (
           <div>
-            <p className="mb-1.5 text-[11px] font-medium text-[var(--wl-muted)]">Days of Week</p>
+            <p className="mb-1.5 text-[11px] font-medium text-[var(--wl-muted)]">
+              {t.recurring.daysOfWeekLabel}
+            </p>
             <div className="flex flex-wrap gap-1.5">
-              {WEEKDAYS.map((day) => {
-                const active = daysOfWeek.includes(day.value);
+              {WEEKDAY_VALUES.map((dayValue) => {
+                const active = daysOfWeek.includes(dayValue);
                 return (
                   <button
-                    key={day.value}
+                    key={dayValue}
                     type="button"
-                    onClick={() => toggleWeekday(day.value)}
+                    onClick={() => toggleWeekday(dayValue)}
                     className={cn(
                       'rounded-md border px-2.5 py-1 text-xs font-medium transition',
                       active
@@ -261,7 +256,7 @@ export default function RecurringPage() {
                         : 'border-[var(--wl-border)] bg-[var(--wl-bg)] text-[var(--wl-muted)]',
                     )}
                   >
-                    {day.label}
+                    {t.weekdays[dayValue]}
                   </button>
                 );
               })}
@@ -272,7 +267,7 @@ export default function RecurringPage() {
         {cadence === 'monthly' && (
           <div className="max-w-xs">
             <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-              Day of Month (1–31)
+              {t.recurring.dayOfMonthLabel}
             </label>
             <input
               type="number"
@@ -286,7 +281,9 @@ export default function RecurringPage() {
         )}
 
         <div>
-          <p className="mb-1.5 text-[11px] font-medium text-[var(--wl-muted)]">Default Tags</p>
+          <p className="mb-1.5 text-[11px] font-medium text-[var(--wl-muted)]">
+            {t.recurring.defaultTagsLabel}
+          </p>
           <div className="flex flex-wrap gap-1.5">
             {tags.map((tag) => {
               const active = defaultTagIds.includes(tag.id);
@@ -312,13 +309,13 @@ export default function RecurringPage() {
 
         <div>
           <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-            Notes / Checklist Template
+            {t.recurring.notesTemplateLabel}
           </label>
           <textarea
             rows={2}
             value={descriptionTemplate}
             onChange={(e) => setDescriptionTemplate(e.target.value)}
-            placeholder="SQL tables to verify, dashboard links, or delivery checks..."
+            placeholder={t.recurring.notesTemplatePlaceholder}
             className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
           />
         </div>
@@ -329,18 +326,18 @@ export default function RecurringPage() {
           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
         >
           <Plus className="size-3.5" />
-          Create Recurring Schedule
+          {t.recurring.createButton}
         </button>
       </form>
 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-[var(--wl-text)]">
-          Configured Rules ({recurringRules.length})
+          {t.recurring.configuredRulesTitle(recurringRules.length)}
         </h2>
 
         {recurringRules.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] p-6 text-center text-xs text-[var(--wl-muted)]">
-            No recurring rules yet.
+            {t.recurring.emptyRules}
           </p>
         ) : (
           <div className="space-y-2.5">
@@ -363,16 +360,16 @@ export default function RecurringPage() {
                           : 'bg-slate-500/15 text-[var(--wl-muted)]',
                       )}
                     >
-                      {rule.isActive ? 'Active' : 'Paused'}
+                      {rule.isActive ? t.recurring.active : t.recurring.paused}
                     </span>
                   </div>
 
                   <p className="mono-num mt-1 text-[11px] text-[var(--wl-muted)]">
-                    {rule.cadence.toUpperCase()} (every {rule.intervalValue}) at{' '}
+                    {t.recurring.everyInterval(t.cadence[rule.cadence], rule.intervalValue)}{' '}
                     {rule.timeOfDay.slice(0, 5)} {rule.timezone}
                     {rule.projectName ? ` | ${rule.projectName}` : ''}
-                    {' | Next: '}
-                    {new Date(rule.nextRunAt).toLocaleString()}
+                    {` | ${t.recurring.nextRunPrefix} `}
+                    {new Date(rule.nextRunAt).toLocaleString(dateLocale)}
                   </p>
                 </div>
 
@@ -384,14 +381,14 @@ export default function RecurringPage() {
                     className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
                   >
                     <Play className="size-3.5" />
-                    Run Now
+                    {t.recurring.runNow}
                   </button>
 
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void updateRecurringRule(rule.id, { isActive: !rule.isActive })}
-                    title={rule.isActive ? 'Pause schedule' : 'Resume schedule'}
+                    title={rule.isActive ? t.recurring.pauseTooltip : t.recurring.resumeTooltip}
                     className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-1.5 text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
                   >
                     <Power className="size-3.5" />
@@ -401,7 +398,7 @@ export default function RecurringPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void deleteRecurringRule(rule.id)}
-                    aria-label="Delete rule"
+                    aria-label={t.recurring.deleteAria}
                     className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-1.5 text-[var(--wl-muted)] hover:text-red-500"
                   >
                     <Trash2 className="size-3.5" />

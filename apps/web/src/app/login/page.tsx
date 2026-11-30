@@ -4,11 +4,13 @@ import { ArrowRight, Layers, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { useLocale } from '@/components/locale-provider';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 
 export default function LoginPage() {
   const router = useRouter();
   const configured = isSupabaseClientConfigured();
+  const { locale, toggleLocale, t } = useLocale();
 
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -30,7 +32,7 @@ export default function LoginPage() {
       if (isSignUp) {
         const { error: signUpError } = await supabase.auth.signUp({ email, password });
         if (signUpError) throw signUpError;
-        setNotice('Account created. Check your inbox or sign in directly if confirmation is disabled.');
+        setNotice(t.login.signUpNotice);
         setIsSignUp(false);
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
@@ -39,7 +41,7 @@ export default function LoginPage() {
         router.refresh();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(err instanceof Error ? err.message : t.login.errAuth);
     } finally {
       setLoading(false);
     }
@@ -48,16 +50,28 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[var(--wl-bg)] px-4 py-12">
       <div className="w-full max-w-md rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-6 sm:p-8">
-        <div className="mb-6 flex items-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
-            <Layers className="size-4" />
+        <div className="mb-6 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
+              <Layers className="size-4" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight text-[var(--wl-text)]">
+                Workloop
+              </h1>
+              <p className="text-xs text-[var(--wl-muted)]">{t.login.subtitle}</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-[var(--wl-text)]">Workloop</h1>
-            <p className="text-xs text-[var(--wl-muted)]">
-              Task, Schedule &amp; Versioned Revision Tracker
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={toggleLocale}
+            aria-label={t.common.switchLanguage}
+            title={t.common.switchLanguage}
+            className="mono-num shrink-0 rounded-md border border-[var(--wl-border)] px-2 py-1 text-[11px] font-semibold uppercase text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+          >
+            {locale.toUpperCase()}
+          </button>
         </div>
 
         {!configured ? (
@@ -65,18 +79,15 @@ export default function LoginPage() {
             <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm text-amber-700 dark:text-amber-300">
               <ShieldAlert className="mt-0.5 size-4 shrink-0" />
               <div>
-                <p className="font-medium">Preview Mode Active</p>
-                <p className="mt-1 text-xs opacity-90">
-                  Supabase credentials are not set in <code className="mono-num">.env.local</code>.
-                  You can inspect the full workspace UI directly in local preview mode.
-                </p>
+                <p className="font-medium">{t.login.previewTitle}</p>
+                <p className="mt-1 text-xs opacity-90">{t.login.previewDesc}</p>
               </div>
             </div>
             <Link
               href="/today"
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700"
             >
-              Open Preview Workspace
+              {t.login.openPreview}
               <ArrowRight className="size-4" />
             </Link>
           </div>
@@ -84,21 +95,21 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
-                Email Address
+                {t.login.emailLabel}
               </label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
+                placeholder={t.login.emailPlaceholder}
                 className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
-                Password
+                {t.login.passwordLabel}
               </label>
               <input
                 type="password"
@@ -106,7 +117,7 @@ export default function LoginPage() {
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
+                placeholder={t.login.passwordPlaceholder}
                 className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
@@ -128,7 +139,11 @@ export default function LoginPage() {
               disabled={loading}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
             >
-              {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In to Workloop'}
+              {loading
+                ? t.login.pleaseWait
+                : isSignUp
+                  ? t.login.createAccount
+                  : t.login.signIn}
             </button>
 
             <button
@@ -139,7 +154,7 @@ export default function LoginPage() {
               }}
               className="w-full text-center text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
             >
-              {isSignUp ? 'Already have an account? Sign in' : 'First time? Create owner account'}
+              {isSignUp ? t.login.toggleHaveAccount : t.login.toggleFirstTime}
             </button>
           </form>
         )}

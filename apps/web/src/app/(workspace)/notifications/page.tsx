@@ -1,23 +1,15 @@
 'use client';
 
-import type { NotificationType } from '@workloop/shared';
 import { Bell, CheckCheck, RefreshCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useLocale } from '@/components/locale-provider';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
-const TYPE_LABELS: Record<NotificationType, string> = {
-  reminder: 'Reminder',
-  overdue: 'Overdue',
-  recurring_spawned: 'Recurring',
-  stakeholder_request: 'Stakeholder Request',
-  stakeholder_revision: 'Revision Requested',
-  stakeholder_approved: 'Approved',
-};
-
 export default function NotificationsPage() {
   const router = useRouter();
+  const { t, dateLocale } = useLocale();
   const {
     notifications,
     unreadNotificationsCount,
@@ -46,11 +38,9 @@ export default function NotificationsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[var(--wl-text)]">
-            Notifications Center
+            {t.notifications.title}
           </h1>
-          <p className="text-xs text-[var(--wl-muted)]">
-            In-app inbox synced with FCM Web Push, custom task reminders, and stakeholder share links.
-          </p>
+          <p className="text-xs text-[var(--wl-muted)]">{t.notifications.subtitle}</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -61,7 +51,7 @@ export default function NotificationsPage() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
           >
             <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
-            Refresh
+            {t.common.refresh}
           </button>
 
           {unreadNotificationsCount > 0 && (
@@ -71,7 +61,7 @@ export default function NotificationsPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
             >
               <CheckCheck className="size-3.5" />
-              Mark All Read
+              {t.notifications.markAllRead}
             </button>
           )}
         </div>
@@ -84,13 +74,15 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setFilter(tab)}
             className={cn(
-              'rounded-lg border px-3 py-1.5 text-xs font-medium capitalize transition',
+              'rounded-lg border px-3 py-1.5 text-xs font-medium transition',
               filter === tab
                 ? 'border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
                 : 'border-[var(--wl-border)] bg-[var(--wl-surface)] text-[var(--wl-muted)]',
             )}
           >
-            {tab === 'unread' ? `Unread (${unreadNotificationsCount})` : `All (${notifications.length})`}
+            {tab === 'unread'
+              ? t.notifications.unreadTab(unreadNotificationsCount)
+              : t.notifications.allTab(notifications.length)}
           </button>
         ))}
       </div>
@@ -99,7 +91,7 @@ export default function NotificationsPage() {
         <div className="rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] p-8 text-center">
           <Bell className="mx-auto mb-2 size-6 text-[var(--wl-muted)]" />
           <p className="text-xs text-[var(--wl-muted)]">
-            {filter === 'unread' ? 'You are all caught up.' : 'No notifications recorded yet.'}
+            {filter === 'unread' ? t.notifications.emptyUnread : t.notifications.emptyAll}
           </p>
         </div>
       ) : (
@@ -125,14 +117,14 @@ export default function NotificationsPage() {
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded border border-[var(--wl-border)] bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]">
-                    {TYPE_LABELS[item.type]}
+                    {t.notificationType[item.type]}
                   </span>
                   <span className="text-xs font-semibold text-[var(--wl-text)]">{item.title}</span>
                   {!item.isRead && <span className="size-2 rounded-full bg-indigo-600" />}
                 </div>
                 <p className="mt-1 text-xs text-[var(--wl-muted)]">{item.body}</p>
                 <p className="mono-num mt-1.5 text-[11px] text-[var(--wl-muted)]">
-                  {new Date(item.createdAt).toLocaleString()}
+                  {new Date(item.createdAt).toLocaleString(dateLocale)}
                 </p>
               </button>
 
@@ -142,7 +134,7 @@ export default function NotificationsPage() {
                   onClick={() => void markNotificationsRead([item.id])}
                   className="rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
                 >
-                  Mark read
+                  {t.notifications.markRead}
                 </button>
               )}
             </div>

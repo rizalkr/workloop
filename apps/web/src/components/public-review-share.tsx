@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useLocale } from './locale-provider';
 import { PriorityText, StatusBadge } from './task-badges';
 
 interface ReviewShareState {
@@ -41,6 +42,7 @@ interface ReviewShareState {
 }
 
 export function PublicReviewShare({ token }: { token: string }) {
+  const { locale, toggleLocale, t } = useLocale();
   const [data, setData] = useState<ReviewShareState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,16 +68,18 @@ export function PublicReviewShare({ token }: { token: string }) {
       const res = await fetch(`/api/v1/public/r/${encodeURIComponent(token)}`);
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setError(json?.error?.message ?? 'This review link is invalid or expired.');
+        setError(json?.error?.message ?? t.publicShare.errInvalidReview);
         setData(null);
         return;
       }
       setData(json.data as ReviewShareState);
     } catch {
-      setError('Failed to load deliverable review.');
+      setError(t.publicShare.errLoadReview);
     } finally {
       setLoading(false);
     }
+    // Keep callback stable across locale toggles
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   useEffect(() => {
@@ -95,13 +99,13 @@ export function PublicReviewShare({ token }: { token: string }) {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setError(json?.error?.message ?? 'Incorrect PIN');
+        setError(json?.error?.message ?? t.publicShare.errIncorrectPin);
         return;
       }
       setPin('');
       await loadReview();
     } catch {
-      setError('PIN verification failed.');
+      setError(t.publicShare.errVerifyPin);
     } finally {
       setPinBusy(false);
     }
@@ -115,7 +119,7 @@ export function PublicReviewShare({ token }: { token: string }) {
       );
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? 'Could not fetch preview');
+        throw new Error(json?.error?.message ?? t.publicShare.errFetchPreview);
       }
       const url = json.data.downloadUrl as string;
       if (att.mimeType.startsWith('image/')) {
@@ -124,7 +128,7 @@ export function PublicReviewShare({ token }: { token: string }) {
         window.open(url, '_blank', 'noopener,noreferrer');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to open attachment');
+      setError(err instanceof Error ? err.message : t.publicShare.errOpenAttachment);
     }
   }
 
@@ -149,7 +153,7 @@ export function PublicReviewShare({ token }: { token: string }) {
       });
       const presignJson = await presignRes.json();
       if (!presignRes.ok || !presignJson.ok) {
-        throw new Error(presignJson?.error?.message ?? 'Presign upload failed');
+        throw new Error(presignJson?.error?.message ?? t.publicShare.errUploadFailed);
       }
 
       const putRes = await fetch(presignJson.data.uploadUrl, {
@@ -158,7 +162,7 @@ export function PublicReviewShare({ token }: { token: string }) {
         body: file,
       });
       if (!putRes.ok) {
-        throw new Error('Upload to storage failed');
+        throw new Error(t.publicShare.errUploadFailed);
       }
 
       const confirmRes = await fetch(
@@ -167,12 +171,12 @@ export function PublicReviewShare({ token }: { token: string }) {
       );
       const confirmJson = await confirmRes.json();
       if (!confirmRes.ok || !confirmJson.ok) {
-        throw new Error(confirmJson?.error?.message ?? 'Upload confirmation failed');
+        throw new Error(confirmJson?.error?.message ?? t.publicShare.errUploadFailed);
       }
 
       await loadReview();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      setError(err instanceof Error ? err.message : t.publicShare.errUploadFailed);
     } finally {
       setBusy(false);
     }
@@ -193,12 +197,12 @@ export function PublicReviewShare({ token }: { token: string }) {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? 'Could not submit approval');
+        throw new Error(json?.error?.message ?? t.publicShare.errApprove);
       }
       setData(json.data as ReviewShareState);
-      setSuccessMsg('Deliverable approved. The owner has been notified.');
+      setSuccessMsg(t.publicShare.approvedSuccess);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Approval failed');
+      setError(err instanceof Error ? err.message : t.publicShare.errApprove);
     } finally {
       setBusy(false);
     }
@@ -208,7 +212,7 @@ export function PublicReviewShare({ token }: { token: string }) {
     e.preventDefault();
     const cleaned = draftItems.map((s) => s.trim()).filter(Boolean);
     if (cleaned.length === 0) {
-      setError('Add at least one revision checklist item.');
+      setError(t.publicShare.errNeedRevisionPoint);
       return;
     }
 
@@ -227,13 +231,13 @@ export function PublicReviewShare({ token }: { token: string }) {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? 'Could not submit revision request');
+        throw new Error(json?.error?.message ?? t.publicShare.errRevisionSubmit);
       }
       setData(json.data as ReviewShareState);
       setDraftItems(['']);
-      setSuccessMsg('Revision feedback submitted. The owner has been notified.');
+      setSuccessMsg(t.publicShare.revisionSubmittedSuccess);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Revision submission failed');
+      setError(err instanceof Error ? err.message : t.publicShare.errRevisionSubmit);
     } finally {
       setBusy(false);
     }
@@ -245,26 +249,38 @@ export function PublicReviewShare({ token }: { token: string }) {
   return (
     <div className="min-h-screen bg-[var(--wl-bg)] px-4 py-8">
       <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex items-center justify-between rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] px-5 py-4">
+        <header className="flex items-center justify-between gap-3 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex size-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
               <Layers className="size-4" />
             </span>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-                Workloop Deliverable Review
+                {t.publicShare.reviewPortalTag}
               </p>
               <h1 className="text-sm font-semibold text-[var(--wl-text)]">
-                {task?.projectName || data?.label || 'Review Portal'}
+                {task?.projectName || data?.label || t.publicShare.reviewPortalFallback}
               </h1>
             </div>
           </div>
-          {task && <StatusBadge status={task.status} />}
+
+          <div className="flex items-center gap-2">
+            {task && <StatusBadge status={task.status} />}
+            <button
+              type="button"
+              onClick={toggleLocale}
+              aria-label={t.common.switchLanguage}
+              title={t.common.switchLanguage}
+              className="mono-num rounded-md border border-[var(--wl-border)] px-2 py-1 text-[11px] font-semibold uppercase text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              {locale.toUpperCase()}
+            </button>
+          </div>
         </header>
 
         {loading ? (
           <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-8 text-center text-xs text-[var(--wl-muted)]">
-            Loading deliverable...
+            {t.publicShare.loadingDeliverable}
           </div>
         ) : error && !data ? (
           <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center text-xs text-red-600 dark:text-red-400">
@@ -277,10 +293,10 @@ export function PublicReviewShare({ token }: { token: string }) {
           >
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--wl-text)]">
               <Lock className="size-4 text-indigo-500" />
-              PIN Required
+              {t.publicShare.pinRequired}
             </div>
             <p className="text-xs text-[var(--wl-muted)]">
-              Enter the 4–8 digit PIN to review {data.label || 'this deliverable'}.
+              {t.publicShare.reviewPinDesc(data.label || t.publicShare.reviewPortalFallback)}
             </p>
             <input
               type="password"
@@ -289,7 +305,7 @@ export function PublicReviewShare({ token }: { token: string }) {
               autoFocus
               value={pin}
               onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter PIN..."
+              placeholder={t.publicShare.pinPlaceholder}
               className="mono-num w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500"
             />
             {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
@@ -298,7 +314,7 @@ export function PublicReviewShare({ token }: { token: string }) {
               disabled={pinBusy}
               className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
             >
-              {pinBusy ? 'Verifying...' : 'Unlock Deliverable'}
+              {pinBusy ? t.publicShare.verifying : t.publicShare.unlockDeliverable}
             </button>
           </form>
         ) : task ? (
@@ -337,7 +353,7 @@ export function PublicReviewShare({ token }: { token: string }) {
             {task.attachments.length > 0 && (
               <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5">
                 <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
-                  Deliverable Attachments ({task.attachments.length})
+                  {t.publicShare.deliverableAttachments(task.attachments.length)}
                 </h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {task.attachments.map((att) => (
@@ -365,10 +381,10 @@ export function PublicReviewShare({ token }: { token: string }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold text-[var(--wl-text)]">
-                      Review Decision — Round v{latestRound.versionNumber}
+                      {t.publicShare.reviewDecisionTitle(latestRound.versionNumber)}
                     </h3>
                     <p className="text-xs text-[var(--wl-muted)]">
-                      Approve this deliverable or submit structured revision points.
+                      {t.publicShare.reviewDecisionDesc}
                     </p>
                   </div>
                   <button
@@ -378,7 +394,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
                   >
                     <CheckCircle2 className="size-3.5" />
-                    Approve Deliverable
+                    {t.publicShare.approveDeliverable}
                   </button>
                 </div>
 
@@ -386,13 +402,13 @@ export function PublicReviewShare({ token }: { token: string }) {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                        Your Name (optional)
+                        {t.publicShare.yourNameOptional}
                       </label>
                       <input
                         type="text"
                         value={reviewerName}
                         onChange={(e) => setReviewerName(e.target.value)}
-                        placeholder="e.g., Product Lead"
+                        placeholder={t.publicShare.reviewerNamePlaceholder}
                         className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                       />
                     </div>
@@ -400,7 +416,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                       <div className="flex items-end">
                         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
                           <Upload className="size-3.5" />
-                          {busy ? 'Uploading...' : 'Upload Reference Screenshot'}
+                          {busy ? t.taskDetail.uploading : t.publicShare.uploadReference}
                           <input
                             type="file"
                             className="hidden"
@@ -414,7 +430,7 @@ export function PublicReviewShare({ token }: { token: string }) {
 
                   <div className="space-y-2">
                     <p className="text-[11px] font-medium text-[var(--wl-muted)]">
-                      Revision Checklist Items
+                      {t.publicShare.revisionChecklistItems}
                     </p>
                     {draftItems.map((itemVal, idx) => (
                       <div key={idx} className="flex items-center gap-2">
@@ -426,7 +442,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                               prev.map((v, i) => (i === idx ? e.target.value : v)),
                             )
                           }
-                          placeholder={`Revision item #${idx + 1}...`}
+                          placeholder={t.publicShare.revisionItemPlaceholder(idx + 1)}
                           className="flex-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
                         />
                         {draftItems.length > 1 && (
@@ -435,7 +451,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                             onClick={() =>
                               setDraftItems((prev) => prev.filter((_, i) => i !== idx))
                             }
-                            aria-label="Remove item"
+                            aria-label={t.publicShare.removeItemAria}
                             className="text-[var(--wl-muted)] hover:text-red-500"
                           >
                             <Trash2 className="size-3.5" />
@@ -449,7 +465,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                       className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                     >
                       <Plus className="size-3.5" />
-                      Add another revision point
+                      {t.publicShare.addAnotherPoint}
                     </button>
                   </div>
 
@@ -459,7 +475,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60"
                   >
                     <RotateCcw className="size-3.5" />
-                    Request Revision
+                    {t.publicShare.requestRevision}
                   </button>
                 </form>
               </section>
@@ -467,12 +483,10 @@ export function PublicReviewShare({ token }: { token: string }) {
 
             <section className="space-y-3 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
-                Version History ({task.revisionRounds.length})
+                {t.publicShare.versionHistoryHeading(task.revisionRounds.length)}
               </h3>
               {task.revisionRounds.length === 0 ? (
-                <p className="text-xs text-[var(--wl-muted)]">
-                  No deliverable versions submitted yet.
-                </p>
+                <p className="text-xs text-[var(--wl-muted)]">{t.publicShare.noVersionsYet}</p>
               ) : (
                 <div className="space-y-3">
                   {task.revisionRounds.map((round) => (
@@ -497,7 +511,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                           >
-                            Open Preview
+                            {t.publicShare.openPreview}
                             <ExternalLink className="size-3" />
                           </a>
                         )}
@@ -518,7 +532,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                                     : 'text-[var(--wl-text)]'
                                 }
                               >
-                                {item.isResolved ? '[Resolved] ' : '- '}
+                                {item.isResolved ? t.publicShare.resolvedPrefix : '- '}
                                 {item.content}
                               </span>
                               {item.sourceNote && (
@@ -544,7 +558,7 @@ export function PublicReviewShare({ token }: { token: string }) {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Attachment preview"
+          aria-label={t.publicShare.openPreview}
         >
           <div className="max-h-[90vh] max-w-4xl overflow-hidden rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--wl-border)] px-4 py-2.5">
@@ -554,7 +568,7 @@ export function PublicReviewShare({ token }: { token: string }) {
               <button
                 type="button"
                 onClick={() => setLightbox(null)}
-                aria-label="Close lightbox"
+                aria-label={t.publicShare.closeLightboxAria}
                 className="rounded p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
               >
                 <X className="size-4" />

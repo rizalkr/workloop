@@ -144,3 +144,7 @@ export type AiWorkloadRange = (typeof AI_WORKLOAD_RANGES)[number];
 
 export const AI_REVIEW_CHANNELS = ['whatsapp', 'email'] as const;
 export type AiReviewChannel = (typeof AI_REVIEW_CHANNELS)[number];
+
+export const SUPPORTED_LOCALES = ['id', 'en'] as const;
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
+export const DEFAULT_LOCALE: Locale = 'id';

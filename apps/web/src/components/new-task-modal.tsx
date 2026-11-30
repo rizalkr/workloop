@@ -1,12 +1,14 @@
 'use client';
 
-import { TASK_PRIORITIES, TASK_PRIORITY_LABELS, type TaskPriority } from '@workloop/shared';
+import { TASK_PRIORITIES, type TaskPriority } from '@workloop/shared';
 import { Plus, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { useLocale } from './locale-provider';
 import { useWorkspace } from './workspace-context';
 
 export function NewTaskModal() {
+  const { t } = useLocale();
   const {
     isNewTaskOpen,
     newTaskDefaultProjectId,
@@ -63,7 +65,7 @@ export function NewTaskModal() {
       setInlineProjectName('');
       setShowInlineProject(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create project');
+      setError(err instanceof Error ? err.message : t.newTaskModal.errCreateProject);
     } finally {
       setCreatingProject(false);
     }
@@ -93,7 +95,7 @@ export function NewTaskModal() {
       setSelectedTagIds([]);
       closeNewTask();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create task');
+      setError(err instanceof Error ? err.message : t.newTaskModal.errCreateTask);
     } finally {
       setSubmitting(false);
     }
@@ -109,12 +111,12 @@ export function NewTaskModal() {
       <div className="w-full max-w-lg rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5 shadow-xl">
         <div className="mb-4 flex items-center justify-between border-b border-[var(--wl-border)] pb-3">
           <h2 id="new-task-title" className="text-base font-semibold text-[var(--wl-text)]">
-            New Task
+            {t.newTaskModal.title}
           </h2>
           <button
             type="button"
             onClick={closeNewTask}
-            aria-label="Close modal"
+            aria-label={t.newTaskModal.closeModalAria}
             className="rounded-md p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
           >
             <X className="size-4" />
@@ -123,14 +125,16 @@ export function NewTaskModal() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">Title</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">
+              {t.newTaskModal.fieldTitle}
+            </label>
             <input
               type="text"
               required
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Prepare Q2 roadmap deck or Fix login redirect"
+              placeholder={t.newTaskModal.titlePlaceholder}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
@@ -138,14 +142,16 @@ export function NewTaskModal() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-medium text-[var(--wl-muted)]">Project</label>
+                <label className="text-xs font-medium text-[var(--wl-muted)]">
+                  {t.common.project}
+                </label>
                 <button
                   type="button"
                   onClick={() => setShowInlineProject((prev) => !prev)}
                   className="inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                 >
                   <Plus className="size-3" />
-                  New
+                  {t.common.new}
                 </button>
               </div>
               <select
@@ -153,7 +159,7 @@ export function NewTaskModal() {
                 onChange={(e) => setProjectId(e.target.value)}
                 className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
               >
-                <option value="">Personal / None</option>
+                <option value="">{t.common.personalNone}</option>
                 {selectableProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -163,7 +169,9 @@ export function NewTaskModal() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">Priority</label>
+              <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">
+                {t.common.priority}
+              </label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
@@ -171,14 +179,16 @@ export function NewTaskModal() {
               >
                 {TASK_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
-                    {TASK_PRIORITY_LABELS[p]}
+                    {t.priority[p]}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">Due At</label>
+              <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">
+                {t.common.dueAt}
+              </label>
               <input
                 type="datetime-local"
                 value={dueLocal}
@@ -195,14 +205,14 @@ export function NewTaskModal() {
                 maxLength={120}
                 value={inlineProjectName}
                 onChange={(e) => setInlineProjectName(e.target.value)}
-                placeholder="New project name..."
+                placeholder={t.newTaskModal.inlineProjectPlaceholder}
                 className="min-w-[160px] flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
               />
               <input
                 type="color"
                 value={inlineProjectColor}
                 onChange={(e) => setInlineProjectColor(e.target.value)}
-                aria-label="New project color"
+                aria-label={t.newTaskModal.inlineProjectColorAria}
                 className="h-7 w-7 cursor-pointer rounded border border-[var(--wl-border)] bg-transparent p-0.5"
               />
               <button
@@ -211,20 +221,22 @@ export function NewTaskModal() {
                 onClick={() => void handleInlineCreateProject()}
                 className="rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
-                {creatingProject ? 'Adding...' : 'Create'}
+                {creatingProject ? t.common.adding : t.common.create}
               </button>
               <button
                 type="button"
                 onClick={() => setShowInlineProject(false)}
                 className="rounded-md border border-[var(--wl-border)] px-2.5 py-1.5 text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
               >
-                Cancel
+                {t.common.cancel}
               </button>
             </div>
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">Tags</label>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
+              {t.common.tags}
+            </label>
             <div className="flex flex-wrap gap-1.5">
               {tags.map((tag) => {
                 const active = selectedTagIds.includes(tag.id);
@@ -254,13 +266,13 @@ export function NewTaskModal() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-[var(--wl-muted)]">
-              Brief / Notes
+              {t.newTaskModal.descriptionLabel}
             </label>
             <textarea
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Paste chat notes, context, or acceptance details..."
+              placeholder={t.newTaskModal.descriptionPlaceholder}
               className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
@@ -277,14 +289,14 @@ export function NewTaskModal() {
               onClick={closeNewTask}
               className="rounded-lg border border-[var(--wl-border)] px-3 py-2 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
-              Cancel
+              {t.common.cancel}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
             >
-              {submitting ? 'Creating...' : 'Create Task'}
+              {submitting ? t.common.creating : t.newTaskModal.createTask}
             </button>
           </div>
         </form>
