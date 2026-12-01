@@ -510,7 +510,7 @@ function RevisionItemsCard({
         }
       } else {
         await submitRevisionRound(taskId, {
-          summaryChangelog: p.roundNote ?? 'AI-parsed stakeholder feedback',
+          summaryChangelog: p.roundNote ?? 'AI-parsed review feedback',
           createdBy: 'ai_draft',
           items: cleanItems,
         });

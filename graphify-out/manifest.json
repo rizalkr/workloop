@@ -779,6 +779,36 @@
     "ast_hash": "f451f041bce4bb4617fa43f1d4814f22",
     "semantic_hash": ""
   },
+  "README.md": {
+    "mtime": 1796085945.723547,
+    "seen": 1796086604.2980978,
+    "ast_hash": "b7232553e5af25b08bf9652532c150c0",
+    "semantic_hash": ""
+  },
+  "docs/API.md": {
+    "mtime": 1796085872.4512138,
+    "seen": 1796086604.2980998,
+    "ast_hash": "dd87c3fb9549e191b6f79c1eed67d425",
+    "semantic_hash": ""
+  },
+  "docs/ARCHITECTURE.md": {
+    "mtime": 1796085921.7400925,
+    "seen": 1796086604.2981007,
+    "ast_hash": "112dd14ccc6ba3127fc50fd7bd7bf309",
+    "semantic_hash": ""
+  },
+  "docs/DATABASE.md": {
+    "mtime": 1796085920.3931231,
+    "seen": 1796086604.2981017,
+    "ast_hash": "2d8923f3e5a05bcac18b3cdd91093c64",
+    "semantic_hash": ""
+  },
+  "docs/DEPLOYMENT.md": {
+    "mtime": 1796085944.921565,
+    "seen": 1796086604.2981029,
+    "ast_hash": "e9511d482b94b33c5772764e780f0f03",
+    "semantic_hash": ""
+  },
   "pnpm-lock.yaml": {
     "mtime": 1795943376.5805929,
     "seen": 1795961976.9376519,

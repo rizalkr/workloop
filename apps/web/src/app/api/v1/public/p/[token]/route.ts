@@ -128,7 +128,7 @@ export async function POST(
     ownerId: link.ownerId,
     taskId: inserted.id,
     type: 'stakeholder_request',
-    title: `New Stakeholder Request from ${parsed.data.requesterName}`,
+    title: `New Ticket from ${parsed.data.requesterName}`,
     body: inserted.title,
     deepLink: `/today?task=${inserted.id}`,
     dedupeKey: `stakeholder-req:${inserted.id}`,

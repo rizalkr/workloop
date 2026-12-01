@@ -168,7 +168,7 @@ export async function POST(
     return fail('NO_DELIVERABLE', 'No deliverable round has been submitted for review yet', 400);
   }
 
-  const reviewerLabel = parsed.data.reviewerName?.trim() || 'Stakeholder';
+  const reviewerLabel = parsed.data.reviewerName?.trim() || 'Reviewer';
   await dispatchNotification(db, {
     ownerId: link.ownerId,
     taskId: link.taskId!,
