@@ -49,33 +49,42 @@ export async function PATCH(
     const db = getDb();
     const input = parsed.data;
 
-    const updated = await db.transaction(async (tx) => {
-      const patchValues: Record<string, unknown> = { updatedAt: new Date() };
-      if (input.title !== undefined) patchValues.title = input.title;
-      if (input.description !== undefined) patchValues.description = input.description;
-      if (input.projectId !== undefined) patchValues.projectId = input.projectId;
-      if (input.priority !== undefined) patchValues.priority = input.priority;
-      if (input.dueAt !== undefined) {
-        patchValues.dueAt = input.dueAt ? new Date(input.dueAt) : null;
-      }
-      if (input.requesterName !== undefined) patchValues.requesterName = input.requesterName;
-      if (input.position !== undefined) patchValues.position = input.position;
+    const patchValues: Record<string, unknown> = { updatedAt: new Date() };
+    if (input.title !== undefined) patchValues.title = input.title;
+    if (input.description !== undefined) patchValues.description = input.description;
+    if (input.projectId !== undefined) patchValues.projectId = input.projectId;
+    if (input.priority !== undefined) patchValues.priority = input.priority;
+    if (input.dueAt !== undefined) {
+      patchValues.dueAt = input.dueAt ? new Date(input.dueAt) : null;
+    }
+    if (input.requesterName !== undefined) patchValues.requesterName = input.requesterName;
+    if (input.position !== undefined) patchValues.position = input.position;
 
-      const [row] = await tx
+    let updated: string | null = null;
+    if (input.tagIds === undefined) {
+      const [row] = await db
         .update(tasks)
         .set(patchValues)
         .where(and(eq(tasks.id, id), eq(tasks.ownerId, ownerId)))
         .returning({ id: tasks.id });
+      updated = row?.id ?? null;
+    } else {
+      const nextTagIds = input.tagIds;
+      updated = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(tasks)
+          .set(patchValues)
+          .where(and(eq(tasks.id, id), eq(tasks.ownerId, ownerId)))
+          .returning({ id: tasks.id });
 
-      if (!row) return null;
+        if (!row) return null;
 
-      if (input.tagIds !== undefined) {
         await tx.delete(taskTags).where(eq(taskTags.taskId, id));
-        if (input.tagIds.length > 0) {
+        if (nextTagIds.length > 0) {
           const ownedTags = await tx
             .select({ id: tags.id })
             .from(tags)
-            .where(and(eq(tags.ownerId, ownerId), inArray(tags.id, input.tagIds)));
+            .where(and(eq(tags.ownerId, ownerId), inArray(tags.id, nextTagIds)));
           if (ownedTags.length > 0) {
             await tx
               .insert(taskTags)
@@ -83,10 +92,10 @@ export async function PATCH(
               .onConflictDoNothing();
           }
         }
-      }
 
-      return row.id;
-    });
+        return row.id;
+      });
+    }
 
     if (!updated) {
       return fail('NOT_FOUND', 'Task not found', 404);

@@ -87,31 +87,37 @@ export async function POST(
         .returning();
 
       const itemsToInsert = parsed.data.items ?? [];
-      if (itemsToInsert.length > 0) {
-        await tx.insert(revisionItems).values(
-          itemsToInsert.map((item, idx) => ({
-            ownerId,
-            revisionRoundId: round.id,
-            taskId,
-            content: item.content,
-            sourceNote: item.sourceNote ?? null,
-            position: idx,
-            createdBy: parsed.data.createdBy ?? 'owner',
-          })),
-        );
-      }
+      const insertedItems =
+        itemsToInsert.length > 0
+          ? await tx
+              .insert(revisionItems)
+              .values(
+                itemsToInsert.map((item, idx) => ({
+                  ownerId,
+                  revisionRoundId: round.id,
+                  taskId,
+                  content: item.content,
+                  sourceNote: item.sourceNote ?? null,
+                  position: idx,
+                  createdBy: parsed.data.createdBy ?? 'owner',
+                })),
+              )
+              .returning()
+          : [];
+
+      const taskStatus = itemsToInsert.length > 0 ? 'revision_needed' : 'ready_for_review';
 
       await tx
         .update(tasks)
         .set({
           currentRoundNumber: nextVersion,
-          status: itemsToInsert.length > 0 ? 'revision_needed' : 'ready_for_review',
+          status: taskStatus,
           completedAt: null,
           updatedAt: now,
         })
         .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)));
 
-      return round;
+      return { round, insertedItems, taskStatus };
     });
 
     if (!result) {
@@ -119,10 +125,17 @@ export async function POST(
     }
 
     return created({
-      ...result,
-      decidedAt: result.decidedAt?.toISOString() ?? null,
-      createdAt: result.createdAt.toISOString(),
-      updatedAt: result.updatedAt.toISOString(),
+      ...result.round,
+      decidedAt: result.round.decidedAt?.toISOString() ?? null,
+      createdAt: result.round.createdAt.toISOString(),
+      updatedAt: result.round.updatedAt.toISOString(),
+      items: result.insertedItems.map((item) => ({
+        ...item,
+        resolvedAt: item.resolvedAt?.toISOString() ?? null,
+        createdAt: item.createdAt.toISOString(),
+      })),
+      attachments: [],
+      taskStatus: result.taskStatus,
     });
   } catch (error) {
     return authErrorResponse(error);

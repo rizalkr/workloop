@@ -5,6 +5,7 @@ import { WorkspaceProvider } from '@/components/workspace-context';
 import { loadWorkspaceBootstrap } from '@/lib/workspace-data';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'icn1';
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const initial = await loadWorkspaceBootstrap();

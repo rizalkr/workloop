@@ -3,6 +3,7 @@
 import type {
   ApiKeyDto,
   ApiKeyScope,
+  AttachmentDto,
   CreateRecurringRuleInput,
   CreateShareLinkInput,
   CreateTaskInput,
@@ -12,6 +13,8 @@ import type {
   ProjectDto,
   RecurringRuleDto,
   RegisterDeviceTokenInput,
+  RevisionItemDto,
+  RevisionRoundDto,
   ShareLinkDto,
   TagDto,
   TaskDetailDto,
@@ -70,6 +73,7 @@ interface WorkspaceContextValue {
   openAiDrawer: (initialPrompt?: string) => void;
   closeAiDrawer: () => void;
   consumeAiDraftPrompt: () => void;
+  getCachedTaskDetail: (taskId: string) => TaskDetailDto | null;
   loadTaskDetail: (taskId: string) => Promise<TaskDetailDto | null>;
   createTask: (input: CreateTaskInput) => Promise<TaskDto | null>;
   updateTask: (taskId: string, input: UpdateTaskInput) => Promise<TaskDetailDto | null>;
@@ -99,29 +103,33 @@ interface WorkspaceContextValue {
     roundId: string,
     content: string,
     sourceNote?: string | null,
-  ) => Promise<void>;
+  ) => Promise<TaskDetailDto | null>;
   updateRevisionItem: (
     taskId: string,
     roundId: string,
     itemId: string,
     patch: { content?: string; sourceNote?: string | null },
-  ) => Promise<void>;
+  ) => Promise<TaskDetailDto | null>;
   toggleRevisionItem: (
     taskId: string,
     roundId: string,
     itemId: string,
     isResolved: boolean,
-  ) => Promise<void>;
-  deleteRevisionItem: (taskId: string, roundId: string, itemId: string) => Promise<void>;
+  ) => Promise<TaskDetailDto | null>;
+  deleteRevisionItem: (
+    taskId: string,
+    roundId: string,
+    itemId: string,
+  ) => Promise<TaskDetailDto | null>;
   uploadTaskAttachment: (
     taskId: string,
     file: File,
     revisionRoundId?: string | null,
-  ) => Promise<void>;
-  deleteAttachment: (taskId: string, attachmentId: string) => Promise<void>;
+  ) => Promise<TaskDetailDto | null>;
+  deleteAttachment: (taskId: string, attachmentId: string) => Promise<TaskDetailDto | null>;
   getAttachmentDownloadUrl: (attachmentId: string) => Promise<string | null>;
   createTaskReminder: (taskId: string, input: CreateTaskReminderInput) => Promise<TaskReminderDto | null>;
-  deleteTaskReminder: (taskId: string, reminderId: string) => Promise<void>;
+  deleteTaskReminder: (taskId: string, reminderId: string) => Promise<TaskDetailDto | null>;
   createRecurringRule: (input: CreateRecurringRuleInput) => Promise<RecurringRuleDto | null>;
   updateRecurringRule: (id: string, input: UpdateRecurringRuleInput) => Promise<RecurringRuleDto | null>;
   deleteRecurringRule: (id: string) => Promise<void>;
@@ -154,6 +162,13 @@ async function parseApiJson<T>(res: Response): Promise<T> {
 
 function sortProjectsByName(list: ProjectDto[]): ProjectDto[] {
   return [...list].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function countOpenRevisionItems(rounds: RevisionRoundDto[]): number {
+  return rounds.reduce(
+    (sum, round) => sum + round.items.filter((item) => !item.isResolved).length,
+    0,
+  );
 }
 
 export function WorkspaceProvider({
@@ -234,6 +249,11 @@ export function WorkspaceProvider({
     }
   }, []);
 
+  const getCachedTaskDetail = useCallback(
+    (taskId: string): TaskDetailDto | null => detailsCacheRef.current[taskId] ?? null,
+    [],
+  );
+
   const loadTaskDetail = useCallback(
     async (taskId: string): Promise<TaskDetailDto | null> => {
       if (initial.mode === 'preview') {
@@ -297,74 +317,112 @@ export function WorkspaceProvider({
 
   const updateTask = useCallback(
     async (taskId: string, input: UpdateTaskInput): Promise<TaskDetailDto | null> => {
-      if (initial.mode === 'preview') {
-        const nowIso = new Date().toISOString();
-        const existingTask =
-          tasks.find((t) => t.id === taskId) ??
-          archivedTasks.find((t) => t.id === taskId) ??
-          detailsCacheRef.current[taskId] ??
-          null;
-        if (!existingTask) return null;
+      const nowIso = new Date().toISOString();
+      const prevTask = tasks.find((t) => t.id === taskId) ?? null;
+      const prevArchived = archivedTasks.find((t) => t.id === taskId) ?? null;
+      const prevDetail = detailsCacheRef.current[taskId];
+      const existingTask = prevTask ?? prevArchived ?? prevDetail ?? null;
 
-        const nextProject =
-          input.projectId !== undefined
-            ? projects.find((p) => p.id === input.projectId) ?? null
-            : null;
-        const nextTags =
-          input.tagIds !== undefined
-            ? tags.filter((t) => input.tagIds?.includes(t.id))
-            : existingTask.tags;
-
-        const patchTask = <T extends TaskDto>(t: T): T => ({
-          ...t,
-          ...(input.title !== undefined ? { title: input.title } : {}),
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          ...(input.projectId !== undefined
-            ? {
-                projectId: input.projectId,
-                projectName: nextProject?.name ?? null,
-              }
-            : {}),
-          ...(input.priority !== undefined ? { priority: input.priority } : {}),
-          ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
-          ...(input.requesterName !== undefined ? { requesterName: input.requesterName } : {}),
-          ...(input.position !== undefined ? { position: input.position } : {}),
-          tags: nextTags,
-          updatedAt: nowIso,
+      if (!existingTask) {
+        if (initial.mode === 'preview') return null;
+        const res = await fetch(`/api/v1/tasks/${taskId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
         });
+        const detail = await parseApiJson<TaskDetailDto>(res);
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
+        setDetailsCache((prev) => ({ ...prev, [taskId]: detail }));
+        return detail;
+      }
 
-        setTasks((prev) => prev.map((t) => (t.id === taskId ? patchTask(t) : t)));
-        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? patchTask(t) : t)));
+      const nextProject =
+        input.projectId !== undefined
+          ? projects.find((p) => p.id === input.projectId) ?? null
+          : null;
+      const nextTags =
+        input.tagIds !== undefined
+          ? tags.filter((t) => input.tagIds?.includes(t.id))
+          : existingTask.tags;
 
-        const cached = detailsCacheRef.current[taskId];
-        const updatedDetail: TaskDetailDto = cached
-          ? patchTask(cached)
-          : {
+      const patchTask = <T extends TaskDto>(t: T): T => ({
+        ...t,
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.projectId !== undefined
+          ? {
+              projectId: input.projectId,
+              projectName: nextProject?.name ?? null,
+            }
+          : {}),
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+        ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
+        ...(input.requesterName !== undefined ? { requesterName: input.requesterName } : {}),
+        ...(input.position !== undefined ? { position: input.position } : {}),
+        tags: nextTags,
+        updatedAt: nowIso,
+      });
+
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? patchTask(t) : t)));
+      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? patchTask(t) : t)));
+
+      const optimisticDetail: TaskDetailDto | null = prevDetail
+        ? patchTask(prevDetail)
+        : initial.mode === 'preview'
+          ? {
               ...patchTask(existingTask),
               revisionRounds: [],
               attachments: [],
               reminders: [],
-            };
-        setDetailsCache((prev) => ({ ...prev, [taskId]: updatedDetail }));
-        return updatedDetail;
+            }
+          : null;
+
+      if (optimisticDetail) {
+        setDetailsCache((prev) => ({ ...prev, [taskId]: optimisticDetail }));
       }
 
-      const res = await fetch(`/api/v1/tasks/${taskId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const detail = await parseApiJson<TaskDetailDto>(res);
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
-      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
-      setDetailsCache((prev) => ({ ...prev, [taskId]: detail }));
-      return detail;
+      if (initial.mode === 'preview') {
+        return optimisticDetail;
+      }
+
+      try {
+        const res = await fetch(`/api/v1/tasks/${taskId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const detail = await parseApiJson<TaskDetailDto>(res);
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
+        setDetailsCache((prev) => ({ ...prev, [taskId]: detail }));
+        return detail;
+      } catch (error) {
+        if (prevTask) {
+          setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)));
+        }
+        if (prevArchived) {
+          setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? prevArchived : t)));
+        }
+        setDetailsCache((prev) => {
+          if (prevDetail) {
+            return { ...prev, [taskId]: prevDetail };
+          }
+          const copy = { ...prev };
+          delete copy[taskId];
+          return copy;
+        });
+        throw error;
+      }
     },
     [archivedTasks, initial.mode, projects, setDetailsCache, tags, tasks],
   );
 
   const updateTaskStatus = useCallback(
     async (taskId: string, status: TaskStatus) => {
+      const prevTask = tasks.find((t) => t.id === taskId) ?? null;
+      const prevArchived = archivedTasks.find((t) => t.id === taskId) ?? null;
+      const prevDetail = detailsCacheRef.current[taskId];
       const nowIso = new Date().toISOString();
       const applyStatus = <T extends TaskDto>(t: T): T => ({
         ...t,
@@ -384,15 +442,28 @@ export function WorkspaceProvider({
       );
 
       if (initial.mode === 'live') {
-        const res = await fetch(`/api/v1/tasks/${taskId}/status`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status }),
-        });
-        await parseApiJson(res);
+        try {
+          const res = await fetch(`/api/v1/tasks/${taskId}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status }),
+          });
+          await parseApiJson(res);
+        } catch (error) {
+          if (prevTask) {
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)));
+          }
+          if (prevArchived) {
+            setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? prevArchived : t)));
+          }
+          setDetailsCache((prev) =>
+            prevDetail ? { ...prev, [taskId]: prevDetail } : prev,
+          );
+          throw error;
+        }
       }
     },
-    [initial.mode, setDetailsCache],
+    [archivedTasks, initial.mode, setDetailsCache, tasks],
   );
 
   const createTag = useCallback(
@@ -667,10 +738,60 @@ export function WorkspaceProvider({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      await parseApiJson(res);
+      const createdRound = await parseApiJson<
+        RevisionRoundDto & { taskStatus?: TaskStatus }
+      >(res);
+      const nextStatus: TaskStatus =
+        createdRound.taskStatus ??
+        (createdRound.items.length > 0 ? 'revision_needed' : 'ready_for_review');
+      const newRound: RevisionRoundDto = {
+        id: createdRound.id,
+        taskId: createdRound.taskId,
+        versionNumber: createdRound.versionNumber,
+        previewUrl: createdRound.previewUrl,
+        summaryChangelog: createdRound.summaryChangelog,
+        decision: createdRound.decision,
+        decidedBy: createdRound.decidedBy,
+        decidedAt: createdRound.decidedAt,
+        createdAt: createdRound.createdAt,
+        items: createdRound.items ?? [],
+        attachments: createdRound.attachments ?? [],
+      };
+      const addedOpenCount = newRound.items.filter((item) => !item.isResolved).length;
+
+      const existingDetail = detailsCacheRef.current[taskId];
+      if (existingDetail) {
+        const nextRounds = [newRound, ...existingDetail.revisionRounds];
+        const nextDetail: TaskDetailDto = {
+          ...existingDetail,
+          status: nextStatus,
+          completedAt: null,
+          currentRoundNumber: newRound.versionNumber,
+          updatedAt: newRound.createdAt,
+          openRevisionItemsCount: countOpenRevisionItems(nextRounds),
+          revisionRounds: nextRounds,
+        };
+        setDetailsCache((prev) => ({ ...prev, [taskId]: nextDetail }));
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? nextDetail : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? nextDetail : t)));
+        return nextDetail;
+      }
+
+      const patchTaskSummary = <T extends TaskDto>(t: T): T => ({
+        ...t,
+        status: nextStatus,
+        completedAt: null,
+        currentRoundNumber: newRound.versionNumber,
+        updatedAt: newRound.createdAt,
+        openRevisionItemsCount: (t.openRevisionItemsCount ?? 0) + addedOpenCount,
+      });
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? patchTaskSummary(t) : t)));
+      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? patchTaskSummary(t) : t)));
+
       const refreshed = await loadTaskDetail(taskId);
       if (refreshed) {
         setTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
       }
       return refreshed;
     },
@@ -707,23 +828,24 @@ export function WorkspaceProvider({
               }))
             : [];
 
+        const updatedRounds = existing.revisionRounds.map((round) =>
+          round.id === roundId
+            ? {
+                ...round,
+                decision: payload.decision,
+                decidedBy: payload.decision === 'pending' ? null : ('owner' as const),
+                decidedAt: payload.decision === 'pending' ? null : nowIso,
+                items: [...round.items, ...addedItems],
+              }
+            : round,
+        );
         const updatedDetail: TaskDetailDto = {
           ...existing,
           status: nextStatus,
           completedAt: nextStatus === 'done' ? nowIso : null,
           updatedAt: nowIso,
-          openRevisionItemsCount: (existing.openRevisionItemsCount ?? 0) + addedItems.length,
-          revisionRounds: existing.revisionRounds.map((round) =>
-            round.id === roundId
-              ? {
-                  ...round,
-                  decision: payload.decision,
-                  decidedBy: payload.decision === 'pending' ? null : 'owner',
-                  decidedAt: payload.decision === 'pending' ? null : nowIso,
-                  items: [...round.items, ...addedItems],
-                }
-              : round,
-          ),
+          openRevisionItemsCount: countOpenRevisionItems(updatedRounds),
+          revisionRounds: updatedRounds,
         };
         setDetailsCache((prev) => ({ ...prev, [taskId]: updatedDetail }));
         setTasks((prev) => prev.map((t) => (t.id === taskId ? updatedDetail : t)));
@@ -735,10 +857,65 @@ export function WorkspaceProvider({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      await parseApiJson(res);
+      const data = await parseApiJson<{
+        round: {
+          id: string;
+          decision: RevisionRoundDto['decision'];
+          decidedBy: 'owner' | 'stakeholder' | null;
+          decidedAt: string | null;
+          updatedAt?: string;
+        };
+        taskStatus: TaskStatus;
+        addedItems?: RevisionItemDto[];
+      }>(res);
+
+      const nowIso = new Date().toISOString();
+      const addedItems = data.addedItems ?? [];
+      const nextUpdatedAt = data.round.updatedAt ?? data.round.decidedAt ?? nowIso;
+      const nextCompletedAt =
+        data.taskStatus === 'done' ? (data.round.decidedAt ?? nowIso) : null;
+
+      const existingDetail = detailsCacheRef.current[taskId];
+      if (existingDetail) {
+        const updatedRounds = existingDetail.revisionRounds.map((round) =>
+          round.id === roundId
+            ? {
+                ...round,
+                decision: data.round.decision,
+                decidedBy: data.round.decidedBy,
+                decidedAt: data.round.decidedAt,
+                items: [...round.items, ...addedItems],
+              }
+            : round,
+        );
+        const nextDetail: TaskDetailDto = {
+          ...existingDetail,
+          status: data.taskStatus,
+          completedAt: nextCompletedAt,
+          updatedAt: nextUpdatedAt,
+          openRevisionItemsCount: countOpenRevisionItems(updatedRounds),
+          revisionRounds: updatedRounds,
+        };
+        setDetailsCache((prev) => ({ ...prev, [taskId]: nextDetail }));
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? nextDetail : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? nextDetail : t)));
+        return nextDetail;
+      }
+
+      const patchTaskSummary = <T extends TaskDto>(t: T): T => ({
+        ...t,
+        status: data.taskStatus,
+        completedAt: nextCompletedAt,
+        updatedAt: nextUpdatedAt,
+        openRevisionItemsCount: (t.openRevisionItemsCount ?? 0) + addedItems.length,
+      });
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? patchTaskSummary(t) : t)));
+      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? patchTaskSummary(t) : t)));
+
       const refreshed = await loadTaskDetail(taskId);
       if (refreshed) {
         setTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
       }
       return refreshed;
     },
@@ -746,43 +923,48 @@ export function WorkspaceProvider({
   );
 
   const addRevisionItem = useCallback(
-    async (taskId: string, roundId: string, content: string, sourceNote?: string | null) => {
+    async (
+      taskId: string,
+      roundId: string,
+      content: string,
+      sourceNote?: string | null,
+    ): Promise<TaskDetailDto | null> => {
       const cleanNote = sourceNote?.trim() || null;
       if (initial.mode === 'preview') {
         const nowIso = new Date().toISOString();
+        let nextDetail: TaskDetailDto | null = null;
         setDetailsCache((prev) => {
           const detail = prev[taskId];
           if (!detail) return prev;
-          return {
-            ...prev,
-            [taskId]: {
-              ...detail,
-              status: 'revision_needed',
-              openRevisionItemsCount: (detail.openRevisionItemsCount ?? 0) + 1,
-              revisionRounds: detail.revisionRounds.map((round) =>
-                round.id === roundId
-                  ? {
-                      ...round,
-                      items: [
-                        ...round.items,
-                        {
-                          id: crypto.randomUUID(),
-                          revisionRoundId: roundId,
-                          taskId,
-                          content,
-                          sourceNote: cleanNote,
-                          isResolved: false,
-                          resolvedAt: null,
-                          position: round.items.length,
-                          createdBy: 'owner',
-                          createdAt: nowIso,
-                        },
-                      ],
-                    }
-                  : round,
-              ),
-            },
+          const updatedRounds = detail.revisionRounds.map((round) =>
+            round.id === roundId
+              ? {
+                  ...round,
+                  items: [
+                    ...round.items,
+                    {
+                      id: crypto.randomUUID(),
+                      revisionRoundId: roundId,
+                      taskId,
+                      content,
+                      sourceNote: cleanNote,
+                      isResolved: false,
+                      resolvedAt: null,
+                      position: round.items.length,
+                      createdBy: 'owner' as const,
+                      createdAt: nowIso,
+                    },
+                  ],
+                }
+              : round,
+          );
+          nextDetail = {
+            ...detail,
+            status: 'revision_needed',
+            openRevisionItemsCount: countOpenRevisionItems(updatedRounds),
+            revisionRounds: updatedRounds,
           };
+          return { ...prev, [taskId]: nextDetail };
         });
         setTasks((prev) =>
           prev.map((t) =>
@@ -795,7 +977,7 @@ export function WorkspaceProvider({
               : t,
           ),
         );
-        return;
+        return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
       }
 
       const res = await fetch(`/api/v1/revisions/${roundId}/items`, {
@@ -803,13 +985,40 @@ export function WorkspaceProvider({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, sourceNote: cleanNote }),
       });
-      await parseApiJson(res);
-      const refreshed = await loadTaskDetail(taskId);
-      if (refreshed) {
-        setTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
-      }
+      const createdItem = await parseApiJson<RevisionItemDto>(res);
+      let nextDetail: TaskDetailDto | null = null;
+      setDetailsCache((prev) => {
+        const detail = prev[taskId];
+        if (!detail) return prev;
+        const updatedRounds = detail.revisionRounds.map((round) =>
+          round.id === roundId
+            ? {
+                ...round,
+                items: [...round.items, createdItem],
+              }
+            : round,
+        );
+        nextDetail = {
+          ...detail,
+          status: 'revision_needed',
+          updatedAt: createdItem.createdAt,
+          openRevisionItemsCount: countOpenRevisionItems(updatedRounds),
+          revisionRounds: updatedRounds,
+        };
+        return { ...prev, [taskId]: nextDetail };
+      });
+      const applyTaskUpdate = <T extends TaskDto>(t: T): T => ({
+        ...t,
+        status: 'revision_needed',
+        updatedAt: createdItem.createdAt,
+        openRevisionItemsCount:
+          nextDetail?.openRevisionItemsCount ?? (t.openRevisionItemsCount ?? 0) + 1,
+      });
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? applyTaskUpdate(t) : t)));
+      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? applyTaskUpdate(t) : t)));
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
     },
-    [initial.mode, loadTaskDetail, setDetailsCache],
+    [initial.mode, setDetailsCache],
   );
 
   const updateRevisionItem = useCallback(
@@ -818,50 +1027,87 @@ export function WorkspaceProvider({
       roundId: string,
       itemId: string,
       patch: { content?: string; sourceNote?: string | null },
-    ) => {
+    ): Promise<TaskDetailDto | null> => {
       const normalizedPatch: { content?: string; sourceNote?: string | null } = {};
       if (patch.content !== undefined) normalizedPatch.content = patch.content.trim();
       if (patch.sourceNote !== undefined) {
         normalizedPatch.sourceNote = patch.sourceNote?.trim() || null;
       }
 
+      const prevDetail = detailsCacheRef.current[taskId];
+      let nextDetail: TaskDetailDto | null = null;
       setDetailsCache((prev) => {
         const detail = prev[taskId];
         if (!detail) return prev;
-        return {
-          ...prev,
-          [taskId]: {
-            ...detail,
-            revisionRounds: detail.revisionRounds.map((round) =>
-              round.id === roundId
-                ? {
-                    ...round,
-                    items: round.items.map((item) =>
-                      item.id === itemId ? { ...item, ...normalizedPatch } : item,
-                    ),
-                  }
-                : round,
-            ),
-          },
+        nextDetail = {
+          ...detail,
+          revisionRounds: detail.revisionRounds.map((round) =>
+            round.id === roundId
+              ? {
+                  ...round,
+                  items: round.items.map((item) =>
+                    item.id === itemId ? { ...item, ...normalizedPatch } : item,
+                  ),
+                }
+              : round,
+          ),
         };
+        return { ...prev, [taskId]: nextDetail };
       });
 
       if (initial.mode === 'live') {
-        const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(normalizedPatch),
-        });
-        await parseApiJson(res);
+        try {
+          const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(normalizedPatch),
+          });
+          const updatedItem = await parseApiJson<RevisionItemDto>(res);
+          setDetailsCache((prev) => {
+            const detail = prev[taskId];
+            if (!detail) return prev;
+            nextDetail = {
+              ...detail,
+              revisionRounds: detail.revisionRounds.map((round) =>
+                round.id === roundId
+                  ? {
+                      ...round,
+                      items: round.items.map((item) =>
+                        item.id === itemId ? updatedItem : item,
+                      ),
+                    }
+                  : round,
+              ),
+            };
+            return { ...prev, [taskId]: nextDetail };
+          });
+        } catch (error) {
+          if (prevDetail) {
+            setDetailsCache((prev) => ({ ...prev, [taskId]: prevDetail }));
+          }
+          throw error;
+        }
       }
+
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
     },
     [initial.mode, setDetailsCache],
   );
 
   const toggleRevisionItem = useCallback(
-    async (taskId: string, roundId: string, itemId: string, isResolved: boolean) => {
+    async (
+      taskId: string,
+      roundId: string,
+      itemId: string,
+      isResolved: boolean,
+    ): Promise<TaskDetailDto | null> => {
       const nowIso = new Date().toISOString();
+      const prevDetail = detailsCacheRef.current[taskId];
+      const prevTask = tasks.find((t) => t.id === taskId) ?? null;
+      const prevArchived = archivedTasks.find((t) => t.id === taskId) ?? null;
+
       let nextOpenCount: number | null = null;
+      let nextDetail: TaskDetailDto | null = null;
       setDetailsCache((prev) => {
         const detail = prev[taskId];
         if (!detail) return prev;
@@ -877,18 +1123,13 @@ export function WorkspaceProvider({
               }
             : round,
         );
-        nextOpenCount = updatedRounds.reduce(
-          (sum, round) => sum + round.items.filter((item) => !item.isResolved).length,
-          0,
-        );
-        return {
-          ...prev,
-          [taskId]: {
-            ...detail,
-            openRevisionItemsCount: nextOpenCount,
-            revisionRounds: updatedRounds,
-          },
+        nextOpenCount = countOpenRevisionItems(updatedRounds);
+        nextDetail = {
+          ...detail,
+          openRevisionItemsCount: nextOpenCount,
+          revisionRounds: updatedRounds,
         };
+        return { ...prev, [taskId]: nextDetail };
       });
 
       if (nextOpenCount !== null) {
@@ -898,54 +1139,130 @@ export function WorkspaceProvider({
             t.id === taskId ? { ...t, openRevisionItemsCount: updatedCount } : t,
           ),
         );
+        setArchivedTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId ? { ...t, openRevisionItemsCount: updatedCount } : t,
+          ),
+        );
       }
 
       if (initial.mode === 'live') {
-        const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ isResolved }),
-        });
-        await parseApiJson(res);
+        try {
+          const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ isResolved }),
+          });
+          const updatedItem = await parseApiJson<RevisionItemDto>(res);
+          setDetailsCache((prev) => {
+            const detail = prev[taskId];
+            if (!detail) return prev;
+            const updatedRounds = detail.revisionRounds.map((round) =>
+              round.id === roundId
+                ? {
+                    ...round,
+                    items: round.items.map((item) =>
+                      item.id === itemId ? updatedItem : item,
+                    ),
+                  }
+                : round,
+            );
+            nextDetail = {
+              ...detail,
+              openRevisionItemsCount: countOpenRevisionItems(updatedRounds),
+              revisionRounds: updatedRounds,
+            };
+            return { ...prev, [taskId]: nextDetail };
+          });
+        } catch (error) {
+          if (prevDetail) {
+            setDetailsCache((prev) => ({ ...prev, [taskId]: prevDetail }));
+          }
+          if (prevTask) {
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)));
+          }
+          if (prevArchived) {
+            setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? prevArchived : t)));
+          }
+          throw error;
+        }
       }
+
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
     },
-    [initial.mode, setDetailsCache],
+    [archivedTasks, initial.mode, setDetailsCache, tasks],
   );
 
   const deleteRevisionItem = useCallback(
-    async (taskId: string, roundId: string, itemId: string) => {
+    async (taskId: string, roundId: string, itemId: string): Promise<TaskDetailDto | null> => {
+      const prevDetail = detailsCacheRef.current[taskId];
+      const prevTask = tasks.find((t) => t.id === taskId) ?? null;
+      const prevArchived = archivedTasks.find((t) => t.id === taskId) ?? null;
+
+      let nextOpenCount: number | null = null;
+      let nextDetail: TaskDetailDto | null = null;
       setDetailsCache((prev) => {
         const detail = prev[taskId];
         if (!detail) return prev;
-        return {
-          ...prev,
-          [taskId]: {
-            ...detail,
-            revisionRounds: detail.revisionRounds.map((round) =>
-              round.id === roundId
-                ? { ...round, items: round.items.filter((item) => item.id !== itemId) }
-                : round,
-            ),
-          },
+        const updatedRounds = detail.revisionRounds.map((round) =>
+          round.id === roundId
+            ? { ...round, items: round.items.filter((item) => item.id !== itemId) }
+            : round,
+        );
+        nextOpenCount = countOpenRevisionItems(updatedRounds);
+        nextDetail = {
+          ...detail,
+          openRevisionItemsCount: nextOpenCount,
+          revisionRounds: updatedRounds,
         };
+        return { ...prev, [taskId]: nextDetail };
       });
 
+      if (nextOpenCount !== null) {
+        const updatedCount = nextOpenCount;
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId ? { ...t, openRevisionItemsCount: updatedCount } : t,
+          ),
+        );
+        setArchivedTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskId ? { ...t, openRevisionItemsCount: updatedCount } : t,
+          ),
+        );
+      }
+
       if (initial.mode === 'live') {
-        const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
-          method: 'DELETE',
-        });
-        await parseApiJson(res);
-        const refreshed = await loadTaskDetail(taskId);
-        if (refreshed) {
-          setTasks((prev) => prev.map((t) => (t.id === taskId ? refreshed : t)));
+        try {
+          const res = await fetch(`/api/v1/revisions/${roundId}/items/${itemId}`, {
+            method: 'DELETE',
+          });
+          await parseApiJson(res);
+        } catch (error) {
+          if (prevDetail) {
+            setDetailsCache((prev) => ({ ...prev, [taskId]: prevDetail }));
+          }
+          if (prevTask) {
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)));
+          }
+          if (prevArchived) {
+            setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? prevArchived : t)));
+          }
+          throw error;
         }
       }
+
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
     },
-    [initial.mode, loadTaskDetail, setDetailsCache],
+    [archivedTasks, initial.mode, setDetailsCache, tasks],
   );
 
   const uploadTaskAttachment = useCallback(
-    async (taskId: string, file: File, revisionRoundId?: string | null) => {
+    async (
+      taskId: string,
+      file: File,
+      revisionRoundId?: string | null,
+    ): Promise<TaskDetailDto | null> => {
       if (initial.mode === 'preview') {
         throw new Error('Configure Supabase and Cloudflare R2 in .env.local to upload files');
       }
@@ -975,29 +1292,65 @@ export function WorkspaceProvider({
       const confirmRes = await fetch(`/api/v1/attachments/${presign.attachmentId}/confirm`, {
         method: 'POST',
       });
-      await parseApiJson(confirmRes);
-      await loadTaskDetail(taskId);
-    },
-    [initial.mode, loadTaskDetail],
-  );
-
-  const deleteAttachment = useCallback(
-    async (taskId: string, attachmentId: string) => {
+      const uploaded = await parseApiJson<AttachmentDto>(confirmRes);
+      let nextDetail: TaskDetailDto | null = null;
       setDetailsCache((prev) => {
         const detail = prev[taskId];
         if (!detail) return prev;
-        return {
-          ...prev,
-          [taskId]: {
-            ...detail,
-            attachments: detail.attachments.filter((att) => att.id !== attachmentId),
-          },
+        nextDetail = {
+          ...detail,
+          attachments: [
+            uploaded,
+            ...detail.attachments.filter((att) => att.id !== uploaded.id),
+          ],
+          revisionRounds: detail.revisionRounds.map((round) =>
+            round.id === uploaded.revisionRoundId
+              ? {
+                  ...round,
+                  attachments: [
+                    uploaded,
+                    ...round.attachments.filter((att) => att.id !== uploaded.id),
+                  ],
+                }
+              : round,
+          ),
         };
+        return { ...prev, [taskId]: nextDetail };
+      });
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
+    },
+    [initial.mode, setDetailsCache],
+  );
+
+  const deleteAttachment = useCallback(
+    async (taskId: string, attachmentId: string): Promise<TaskDetailDto | null> => {
+      const prevDetail = detailsCacheRef.current[taskId];
+      let nextDetail: TaskDetailDto | null = null;
+      setDetailsCache((prev) => {
+        const detail = prev[taskId];
+        if (!detail) return prev;
+        nextDetail = {
+          ...detail,
+          attachments: detail.attachments.filter((att) => att.id !== attachmentId),
+          revisionRounds: detail.revisionRounds.map((round) => ({
+            ...round,
+            attachments: round.attachments.filter((att) => att.id !== attachmentId),
+          })),
+        };
+        return { ...prev, [taskId]: nextDetail };
       });
       if (initial.mode === 'live') {
-        const res = await fetch(`/api/v1/attachments/${attachmentId}`, { method: 'DELETE' });
-        await parseApiJson(res);
+        try {
+          const res = await fetch(`/api/v1/attachments/${attachmentId}`, { method: 'DELETE' });
+          await parseApiJson(res);
+        } catch (error) {
+          if (prevDetail) {
+            setDetailsCache((prev) => ({ ...prev, [taskId]: prevDetail }));
+          }
+          throw error;
+        }
       }
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
     },
     [initial.mode, setDetailsCache],
   );
@@ -1014,6 +1367,21 @@ export function WorkspaceProvider({
 
   const createTaskReminder = useCallback(
     async (taskId: string, input: CreateTaskReminderInput): Promise<TaskReminderDto | null> => {
+      const appendReminderToCache = (created: TaskReminderDto) => {
+        setDetailsCache((prev) => {
+          const detail = prev[taskId];
+          if (!detail) return prev;
+          const merged = [
+            ...detail.reminders.filter((r) => r.id !== created.id),
+            created,
+          ].sort((a, b) => a.remindAt.localeCompare(b.remindAt));
+          return {
+            ...prev,
+            [taskId]: { ...detail, reminders: merged },
+          };
+        });
+      };
+
       if (initial.mode === 'preview') {
         const created: TaskReminderDto = {
           id: crypto.randomUUID(),
@@ -1026,14 +1394,7 @@ export function WorkspaceProvider({
           cancelledAt: null,
           createdAt: new Date().toISOString(),
         };
-        setDetailsCache((prev) => {
-          const detail = prev[taskId];
-          if (!detail) return prev;
-          return {
-            ...prev,
-            [taskId]: { ...detail, reminders: [...detail.reminders, created] },
-          };
-        });
+        appendReminderToCache(created);
         return created;
       }
 
@@ -1043,31 +1404,39 @@ export function WorkspaceProvider({
         body: JSON.stringify(input),
       });
       const created = await parseApiJson<TaskReminderDto>(res);
-      await loadTaskDetail(taskId);
+      appendReminderToCache(created);
       return created;
     },
-    [initial.mode, loadTaskDetail, setDetailsCache],
+    [initial.mode, setDetailsCache],
   );
 
   const deleteTaskReminder = useCallback(
-    async (taskId: string, reminderId: string) => {
+    async (taskId: string, reminderId: string): Promise<TaskDetailDto | null> => {
+      const prevDetail = detailsCacheRef.current[taskId];
+      let nextDetail: TaskDetailDto | null = null;
       setDetailsCache((prev) => {
         const detail = prev[taskId];
         if (!detail) return prev;
-        return {
-          ...prev,
-          [taskId]: {
-            ...detail,
-            reminders: detail.reminders.filter((r) => r.id !== reminderId),
-          },
+        nextDetail = {
+          ...detail,
+          reminders: detail.reminders.filter((r) => r.id !== reminderId),
         };
+        return { ...prev, [taskId]: nextDetail };
       });
       if (initial.mode === 'live') {
-        const res = await fetch(`/api/v1/tasks/${taskId}/reminders/${reminderId}`, {
-          method: 'DELETE',
-        });
-        await parseApiJson(res);
+        try {
+          const res = await fetch(`/api/v1/tasks/${taskId}/reminders/${reminderId}`, {
+            method: 'DELETE',
+          });
+          await parseApiJson(res);
+        } catch (error) {
+          if (prevDetail) {
+            setDetailsCache((prev) => ({ ...prev, [taskId]: prevDetail }));
+          }
+          throw error;
+        }
       }
+      return nextDetail ?? detailsCacheRef.current[taskId] ?? null;
     },
     [initial.mode, setDetailsCache],
   );
@@ -1425,6 +1794,7 @@ export function WorkspaceProvider({
       openAiDrawer,
       closeAiDrawer,
       consumeAiDraftPrompt,
+      getCachedTaskDetail,
       loadTaskDetail,
       createTask,
       updateTask,
@@ -1486,6 +1856,7 @@ export function WorkspaceProvider({
       deviceTokens,
       editingProject,
       getAttachmentDownloadUrl,
+      getCachedTaskDetail,
       initial.fcmServerEnabled,
       initial.mailerProvider,
       initial.mode,

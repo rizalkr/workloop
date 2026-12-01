@@ -50,19 +50,23 @@ export async function PATCH(
         .returning();
 
       const items = parsed.data.items ?? [];
-      if (decision === 'revision_requested' && items.length > 0) {
-        await tx.insert(revisionItems).values(
-          items.map((item, idx) => ({
-            ownerId,
-            revisionRoundId,
-            taskId: round.taskId,
-            content: item.content,
-            sourceNote: item.sourceNote ?? null,
-            position: idx,
-            createdBy: parsed.data.createdBy ?? 'owner',
-          })),
-        );
-      }
+      const addedItems =
+        decision === 'revision_requested' && items.length > 0
+          ? await tx
+              .insert(revisionItems)
+              .values(
+                items.map((item, idx) => ({
+                  ownerId,
+                  revisionRoundId,
+                  taskId: round.taskId,
+                  content: item.content,
+                  sourceNote: item.sourceNote ?? null,
+                  position: idx,
+                  createdBy: parsed.data.createdBy ?? 'owner',
+                })),
+              )
+              .returning()
+          : [];
 
       let nextTaskStatus: TaskStatus = 'ready_for_review';
       if (decision === 'revision_requested') {
@@ -83,6 +87,7 @@ export async function PATCH(
       return {
         round: updatedRound,
         taskStatus: nextTaskStatus,
+        addedItems,
       };
     });
 
@@ -98,6 +103,11 @@ export async function PATCH(
         updatedAt: result.round.updatedAt.toISOString(),
       },
       taskStatus: result.taskStatus,
+      addedItems: result.addedItems.map((item) => ({
+        ...item,
+        resolvedAt: item.resolvedAt?.toISOString() ?? null,
+        createdAt: item.createdAt.toISOString(),
+      })),
     });
   } catch (error) {
     return authErrorResponse(error);

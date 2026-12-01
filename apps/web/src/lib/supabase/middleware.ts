@@ -2,16 +2,40 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSupabasePublicConfig } from './env';
 
-const PUBLIC_PREFIXES = ['/login', '/api/v1/', '/p/', '/r/'];
+const BYPASS_PREFIXES = ['/api/v1/', '/p/', '/r/'];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
+
+  const { pathname } = request.nextUrl;
+  const isBypassPath =
+    pathname === '/api/v1' ||
+    pathname === '/p' ||
+    pathname === '/r' ||
+    BYPASS_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+
+  if (isBypassPath) {
+    return response;
+  }
 
   const config = getSupabasePublicConfig();
 
   // Allow local UI preview mode before Supabase env vars are configured.
   if (!config) {
     return response;
+  }
+
+  const hasSupabaseCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith('sb-'));
+
+  if (!hasSupabaseCookie) {
+    if (pathname === '/login') {
+      return response;
+    }
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = '/login';
+    return NextResponse.redirect(loginUrl);
   }
 
   const supabase = createServerClient(config.url, config.key, {
@@ -35,10 +59,7 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
-  const isPublicPath = PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
-
-  if (!user && !isPublicPath) {
+  if (!user && pathname !== '/login') {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     return NextResponse.redirect(loginUrl);

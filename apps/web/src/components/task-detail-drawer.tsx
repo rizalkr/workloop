@@ -41,8 +41,11 @@ import { useWorkspace } from './workspace-context';
 export function TaskDetailDrawer() {
   const { t, dateLocale } = useLocale();
   const {
+    tasks,
+    archivedTasks,
     selectedTaskId,
     closeTask,
+    getCachedTaskDetail,
     loadTaskDetail,
     updateTask,
     updateTaskStatus,
@@ -64,6 +67,7 @@ export function TaskDetailDrawer() {
   } = useWorkspace();
 
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
+  const [detailLoaded, setDetailLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const [changelog, setChangelog] = useState('');
@@ -96,6 +100,13 @@ export function TaskDetailDrawer() {
   const [dueLocal, setDueLocal] = useState('');
   const [savingDue, setSavingDue] = useState(false);
   const backdropMouseDownRef = useRef(false);
+  const tasksRef = useRef(tasks);
+  const archivedTasksRef = useRef(archivedTasks);
+
+  useEffect(() => {
+    tasksRef.current = tasks;
+    archivedTasksRef.current = archivedTasks;
+  }, [tasks, archivedTasks]);
 
   useEscapeLayer(
     'task-detail-edit-item',
@@ -135,12 +146,37 @@ export function TaskDetailDrawer() {
   useEffect(() => {
     if (!selectedTaskId) {
       setDetail(null);
+      setDetailLoaded(false);
+      setLoading(false);
       setDueLocal('');
       return;
     }
 
     let cancelled = false;
-    setLoading(true);
+    const cached = getCachedTaskDetail(selectedTaskId);
+    if (cached) {
+      setDetail(cached);
+      setDetailLoaded(true);
+      setLoading(false);
+    } else {
+      const baseTask =
+        tasksRef.current.find((item) => item.id === selectedTaskId) ??
+        archivedTasksRef.current.find((item) => item.id === selectedTaskId) ??
+        null;
+      setDetail(
+        baseTask
+          ? {
+              ...baseTask,
+              revisionRounds: [],
+              attachments: [],
+              reminders: [],
+            }
+          : null,
+      );
+      setDetailLoaded(false);
+      setLoading(true);
+    }
+
     setFeedbackMsg(null);
     setShowRoundForm(false);
     setShowSharePanel(false);
@@ -156,7 +192,10 @@ export function TaskDetailDrawer() {
 
     loadTaskDetail(selectedTaskId)
       .then((res) => {
-        if (!cancelled) setDetail(res);
+        if (!cancelled) {
+          setDetail(res);
+          setDetailLoaded(true);
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -170,9 +209,9 @@ export function TaskDetailDrawer() {
     return () => {
       cancelled = true;
     };
-    // Keep error fallback independent of locale object identity to avoid refetching on language switch
+    // Keep error fallback independent of locale object identity and avoid refetching on task list updates
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTaskId, loadTaskDetail]);
+  }, [selectedTaskId, getCachedTaskDetail, loadTaskDetail]);
 
   if (!selectedTaskId) return null;
 
@@ -185,30 +224,43 @@ export function TaskDetailDrawer() {
 
   async function handleStatusChange(nextStatus: TaskStatus) {
     if (!detail) return;
+    const prevDetail = detail;
     const nowIso = new Date().toISOString();
-    await updateTaskStatus(detail.id, nextStatus);
-    setDetail((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: nextStatus,
-            completedAt: nextStatus === 'done' ? nowIso : null,
-            updatedAt: nowIso,
-          }
-        : prev,
-    );
+    setFeedbackMsg(null);
+    setDetail({
+      ...prevDetail,
+      status: nextStatus,
+      completedAt: nextStatus === 'done' ? nowIso : null,
+      updatedAt: nowIso,
+    });
+    try {
+      await updateTaskStatus(prevDetail.id, nextStatus);
+    } catch (err) {
+      setDetail(prevDetail);
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDecision);
+    }
   }
 
   async function handleSaveDueDate(e?: FormEvent) {
     e?.preventDefault();
     if (!detail) return;
+    const prevDetail = detail;
+    const prevDueLocal = dueLocal;
+    const nextDueAt = dueLocal ? new Date(dueLocal).toISOString() : null;
+    const nowIso = new Date().toISOString();
     setSavingDue(true);
     setFeedbackMsg(null);
+    setDetail({
+      ...prevDetail,
+      dueAt: nextDueAt,
+      updatedAt: nowIso,
+    });
     try {
-      const nextDueAt = dueLocal ? new Date(dueLocal).toISOString() : null;
-      const updated = await updateTask(detail.id, { dueAt: nextDueAt });
+      const updated = await updateTask(prevDetail.id, { dueAt: nextDueAt });
       if (updated) setDetail(updated);
     } catch (err) {
+      setDetail(prevDetail);
+      setDueLocal(prevDueLocal);
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDueDate);
     } finally {
       setSavingDue(false);
@@ -221,13 +273,23 @@ export function TaskDetailDrawer() {
       setDueLocal('');
       return;
     }
+    const prevDetail = detail;
+    const prevDueLocal = dueLocal;
+    const nowIso = new Date().toISOString();
     setSavingDue(true);
     setFeedbackMsg(null);
+    setDetail({
+      ...prevDetail,
+      dueAt: null,
+      updatedAt: nowIso,
+    });
+    setDueLocal('');
     try {
-      const updated = await updateTask(detail.id, { dueAt: null });
+      const updated = await updateTask(prevDetail.id, { dueAt: null });
       if (updated) setDetail(updated);
-      setDueLocal('');
     } catch (err) {
+      setDetail(prevDetail);
+      setDueLocal(prevDueLocal);
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDueDate);
     } finally {
       setSavingDue(false);
@@ -309,9 +371,8 @@ export function TaskDetailDrawer() {
     const note = newItemNote.trim() || null;
     setFeedbackMsg(null);
     try {
-      await addRevisionItem(detail.id, latestRound.id, text, note);
-      const refreshed = await loadTaskDetail(detail.id);
-      if (refreshed) setDetail(refreshed);
+      const updated = await addRevisionItem(detail.id, latestRound.id, text, note);
+      if (updated) setDetail(updated);
       setNewItemText('');
       setNewItemNote('');
     } catch (err) {
@@ -328,17 +389,38 @@ export function TaskDetailDrawer() {
   async function handleSaveEditItem(e: FormEvent, roundId: string, itemId: string) {
     e.preventDefault();
     if (!detail || !editItemContent.trim()) return;
+    const prevDetail = detail;
+    const nextContent = editItemContent.trim();
+    const nextNote = editItemNote.trim() || null;
     setBusy(true);
     setFeedbackMsg(null);
+    setEditingItemId(null);
+    setDetail({
+      ...prevDetail,
+      revisionRounds: prevDetail.revisionRounds.map((round) =>
+        round.id === roundId
+          ? {
+              ...round,
+              items: round.items.map((item) =>
+                item.id === itemId
+                  ? { ...item, content: nextContent, sourceNote: nextNote }
+                  : item,
+              ),
+            }
+          : round,
+      ),
+    });
     try {
-      await updateRevisionItem(detail.id, roundId, itemId, {
-        content: editItemContent.trim(),
-        sourceNote: editItemNote.trim() || null,
+      const updated = await updateRevisionItem(prevDetail.id, roundId, itemId, {
+        content: nextContent,
+        sourceNote: nextNote,
       });
-      const refreshed = await loadTaskDetail(detail.id);
-      if (refreshed) setDetail(refreshed);
-      setEditingItemId(null);
+      if (updated) setDetail(updated);
     } catch (err) {
+      setDetail(prevDetail);
+      setEditingItemId(itemId);
+      setEditItemContent(nextContent);
+      setEditItemNote(nextNote ?? '');
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateChecklist);
     } finally {
       setBusy(false);
@@ -374,9 +456,8 @@ export function TaskDetailDrawer() {
         : prev,
     );
     try {
-      await toggleRevisionItem(detail.id, roundId, itemId, nextResolved);
-      const refreshed = await loadTaskDetail(detail.id);
-      if (refreshed) setDetail(refreshed);
+      const updated = await toggleRevisionItem(detail.id, roundId, itemId, nextResolved);
+      if (updated) setDetail(updated);
     } catch (err) {
       setDetail((prev) =>
         prev
@@ -403,12 +484,21 @@ export function TaskDetailDrawer() {
 
   async function handleDeleteItem(roundId: string, itemId: string) {
     if (!detail) return;
+    const prevDetail = detail;
     setFeedbackMsg(null);
+    setDetail({
+      ...prevDetail,
+      revisionRounds: prevDetail.revisionRounds.map((round) =>
+        round.id === roundId
+          ? { ...round, items: round.items.filter((item) => item.id !== itemId) }
+          : round,
+      ),
+    });
     try {
-      await deleteRevisionItem(detail.id, roundId, itemId);
-      const refreshed = await loadTaskDetail(detail.id);
-      if (refreshed) setDetail(refreshed);
+      const updated = await deleteRevisionItem(prevDetail.id, roundId, itemId);
+      if (updated) setDetail(updated);
     } catch (err) {
+      setDetail(prevDetail);
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errDeleteChecklist);
     }
   }
@@ -421,9 +511,8 @@ export function TaskDetailDrawer() {
     setBusy(true);
     setFeedbackMsg(null);
     try {
-      await uploadTaskAttachment(detail.id, file, latestRound?.id ?? null);
-      const refreshed = await loadTaskDetail(detail.id);
-      if (refreshed) setDetail(refreshed);
+      const updated = await uploadTaskAttachment(detail.id, file, latestRound?.id ?? null);
+      if (updated) setDetail(updated);
     } catch (err) {
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpload);
     } finally {
@@ -433,9 +522,23 @@ export function TaskDetailDrawer() {
 
   async function handleDeleteAttachment(attachmentId: string) {
     if (!detail) return;
-    await deleteAttachment(detail.id, attachmentId);
-    const refreshed = await loadTaskDetail(detail.id);
-    if (refreshed) setDetail(refreshed);
+    const prevDetail = detail;
+    setFeedbackMsg(null);
+    setDetail({
+      ...prevDetail,
+      attachments: prevDetail.attachments.filter((att) => att.id !== attachmentId),
+      revisionRounds: prevDetail.revisionRounds.map((round) => ({
+        ...round,
+        attachments: round.attachments.filter((att) => att.id !== attachmentId),
+      })),
+    });
+    try {
+      const updated = await deleteAttachment(prevDetail.id, attachmentId);
+      if (updated) setDetail(updated);
+    } catch (err) {
+      setDetail(prevDetail);
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errOpenAttachment);
+    }
   }
 
   async function handleOpenAttachment(attachmentId: string) {
@@ -488,13 +591,24 @@ export function TaskDetailDrawer() {
     setBusy(true);
     setFeedbackMsg(null);
     try {
-      await createTaskReminder(detail.id, {
+      const created = await createTaskReminder(detail.id, {
         remindAt: new Date(remindLocal).toISOString(),
         channelPush: remindPush,
         channelEmail: remindEmail,
       });
-      const refreshed = await loadTaskDetail(detail.id);
-      if (refreshed) setDetail(refreshed);
+      if (created) {
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                reminders: [
+                  ...prev.reminders.filter((r) => r.id !== created.id),
+                  created,
+                ].sort((a, b) => a.remindAt.localeCompare(b.remindAt)),
+              }
+            : prev,
+        );
+      }
       setRemindLocal('');
     } catch (err) {
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errScheduleReminder);
@@ -505,9 +619,19 @@ export function TaskDetailDrawer() {
 
   async function handleDeleteReminder(reminderId: string) {
     if (!detail) return;
-    await deleteTaskReminder(detail.id, reminderId);
-    const refreshed = await loadTaskDetail(detail.id);
-    if (refreshed) setDetail(refreshed);
+    const prevDetail = detail;
+    setFeedbackMsg(null);
+    setDetail({
+      ...prevDetail,
+      reminders: prevDetail.reminders.filter((r) => r.id !== reminderId),
+    });
+    try {
+      const updated = await deleteTaskReminder(prevDetail.id, reminderId);
+      if (updated) setDetail(updated);
+    } catch (err) {
+      setDetail(prevDetail);
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errScheduleReminder);
+    }
   }
 
   const dueInfo = detail ? formatDueShort(detail.dueAt, dateLocale) : null;
@@ -990,7 +1114,9 @@ export function TaskDetailDrawer() {
 
                 {detail.revisionRounds.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-                    {t.taskDetail.noRevisionRounds}
+                    {!detailLoaded && loading
+                      ? t.taskDetail.loadingDetails
+                      : t.taskDetail.noRevisionRounds}
                   </p>
                 ) : (
                   <div className="space-y-3">
