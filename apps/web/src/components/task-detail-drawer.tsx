@@ -27,7 +27,15 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { cn } from '@/lib/cn';
 import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
-import { formatDueShort, PriorityText, StatusBadge, TagPill } from './task-badges';
+import {
+  formatDateShort,
+  formatDateTimeFull,
+  formatDueShort,
+  PriorityText,
+  StatusBadge,
+  TagPill,
+  toLocalDatetimeInput,
+} from './task-badges';
 import { useWorkspace } from './workspace-context';
 
 export function TaskDetailDrawer() {
@@ -36,6 +44,7 @@ export function TaskDetailDrawer() {
     selectedTaskId,
     closeTask,
     loadTaskDetail,
+    updateTask,
     updateTaskStatus,
     submitRevisionRound,
     decideRevisionRound,
@@ -84,6 +93,8 @@ export function TaskDetailDrawer() {
 
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dueLocal, setDueLocal] = useState('');
+  const [savingDue, setSavingDue] = useState(false);
   const backdropMouseDownRef = useRef(false);
 
   useEscapeLayer(
@@ -118,8 +129,13 @@ export function TaskDetailDrawer() {
   );
 
   useEffect(() => {
+    setDueLocal(toLocalDatetimeInput(detail?.dueAt));
+  }, [detail?.id, detail?.dueAt]);
+
+  useEffect(() => {
     if (!selectedTaskId) {
       setDetail(null);
+      setDueLocal('');
       return;
     }
 
@@ -169,16 +185,53 @@ export function TaskDetailDrawer() {
 
   async function handleStatusChange(nextStatus: TaskStatus) {
     if (!detail) return;
+    const nowIso = new Date().toISOString();
     await updateTaskStatus(detail.id, nextStatus);
     setDetail((prev) =>
       prev
         ? {
             ...prev,
             status: nextStatus,
-            completedAt: nextStatus === 'done' ? new Date().toISOString() : null,
+            completedAt: nextStatus === 'done' ? nowIso : null,
+            updatedAt: nowIso,
           }
         : prev,
     );
+  }
+
+  async function handleSaveDueDate(e?: FormEvent) {
+    e?.preventDefault();
+    if (!detail) return;
+    setSavingDue(true);
+    setFeedbackMsg(null);
+    try {
+      const nextDueAt = dueLocal ? new Date(dueLocal).toISOString() : null;
+      const updated = await updateTask(detail.id, { dueAt: nextDueAt });
+      if (updated) setDetail(updated);
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDueDate);
+    } finally {
+      setSavingDue(false);
+    }
+  }
+
+  async function handleClearDueDate() {
+    if (!detail) return;
+    if (!detail.dueAt) {
+      setDueLocal('');
+      return;
+    }
+    setSavingDue(true);
+    setFeedbackMsg(null);
+    try {
+      const updated = await updateTask(detail.id, { dueAt: null });
+      if (updated) setDetail(updated);
+      setDueLocal('');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDueDate);
+    } finally {
+      setSavingDue(false);
+    }
   }
 
   async function handleRoundSubmit(e: FormEvent) {
@@ -543,12 +596,34 @@ export function TaskDetailDrawer() {
                         dueInfo.isOverdue && detail.status !== 'done' && 'text-red-600 dark:text-red-400',
                       )}
                     >
-                      {t.common.due} {dueInfo.label}
+                      {t.common.due} {dueInfo.fullLabel}
                     </span>
                   )}
                   {detail.requesterName && (
                     <span>
                       {t.taskDetail.requesterPrefix} {detail.requesterName}
+                    </span>
+                  )}
+                </div>
+                <div className="mono-num mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--wl-muted)]">
+                  {formatDateTimeFull(detail.createdAt, dateLocale) && (
+                    <span>
+                      {t.common.created}: {formatDateTimeFull(detail.createdAt, dateLocale)}
+                    </span>
+                  )}
+                  {formatDateTimeFull(detail.updatedAt, dateLocale) && (
+                    <span>
+                      {t.common.updated}: {formatDateTimeFull(detail.updatedAt, dateLocale)}
+                    </span>
+                  )}
+                  {detail.completedAt && formatDateTimeFull(detail.completedAt, dateLocale) && (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      {t.common.completed}: {formatDateTimeFull(detail.completedAt, dateLocale)}
+                    </span>
+                  )}
+                  {detail.archivedAt && formatDateTimeFull(detail.archivedAt, dateLocale) && (
+                    <span>
+                      {t.common.archivedAt}: {formatDateTimeFull(detail.archivedAt, dateLocale)}
                     </span>
                   )}
                 </div>
@@ -561,25 +636,63 @@ export function TaskDetailDrawer() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
-                    {t.taskDetail.workflowStatus}
-                  </label>
-                  <select
-                    value={detail.status}
-                    onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
-                    className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
-                  >
-                    {TASK_STATUSES.map((status) => (
-                      <option key={status} value={status}>
-                        {t.status[status]}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
+                      {t.taskDetail.workflowStatus}
+                    </label>
+                    <select
+                      value={detail.status}
+                      onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
+                      className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                    >
+                      {TASK_STATUSES.map((status) => (
+                        <option key={status} value={status}>
+                          {t.status[status]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <form onSubmit={handleSaveDueDate}>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
+                      {t.common.dueAt}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="datetime-local"
+                        value={dueLocal}
+                        onChange={(e) => setDueLocal(e.target.value)}
+                        aria-label={t.common.dueAt}
+                        className="mono-num min-w-0 flex-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                      />
+                      {dueLocal !== toLocalDatetimeInput(detail.dueAt) && (
+                        <button
+                          type="submit"
+                          disabled={savingDue}
+                          className="shrink-0 rounded-md bg-indigo-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {savingDue ? t.common.saving : t.common.save}
+                        </button>
+                      )}
+                      {(detail.dueAt || dueLocal !== '') && (
+                        <button
+                          type="button"
+                          disabled={savingDue}
+                          onClick={() => void handleClearDueDate()}
+                          title={t.taskDetail.clearDueDate}
+                          aria-label={t.taskDetail.clearDueDate}
+                          className="shrink-0 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2 py-1.5 text-[11px] text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)] disabled:opacity-50"
+                        >
+                          {t.common.clear}
+                        </button>
+                      )}
+                    </div>
+                  </form>
                 </div>
 
-                <div className="flex items-end justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--wl-border)] pt-2.5">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
                     <Upload className="size-3.5" />
                     {busy ? t.taskDetail.uploading : t.taskDetail.attachFile}
@@ -847,6 +960,14 @@ export function TaskDetailDrawer() {
                           <span className="mono-num text-[10px] text-[var(--wl-muted)]">
                             {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
                           </span>
+                          {formatDateShort(att.createdAt, dateLocale) && (
+                            <span
+                              title={formatDateTimeFull(att.createdAt, dateLocale) ?? undefined}
+                              className="mono-num text-[10px] text-[var(--wl-muted)]"
+                            >
+                              {formatDateShort(att.createdAt, dateLocale)}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleDeleteAttachment(att.id)}
@@ -879,7 +1000,7 @@ export function TaskDetailDrawer() {
                         className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-3.5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="mono-num rounded bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
                               v{round.versionNumber}
                             </span>
@@ -887,6 +1008,16 @@ export function TaskDetailDrawer() {
                               {round.decision.replace('_', ' ')}
                               {round.decidedBy ? ` (${round.decidedBy})` : ''}
                             </span>
+                            {formatDateTimeFull(round.createdAt, dateLocale) && (
+                              <span className="mono-num text-[11px] text-[var(--wl-muted)]">
+                                {formatDateTimeFull(round.createdAt, dateLocale)}
+                              </span>
+                            )}
+                            {round.decidedAt && formatDateTimeFull(round.decidedAt, dateLocale) && (
+                              <span className="mono-num text-[11px] text-[var(--wl-muted)]">
+                                · {t.taskDetail.decidedAtPrefix} {formatDateTimeFull(round.decidedAt, dateLocale)}
+                              </span>
+                            )}
                           </div>
                           {round.previewUrl && (
                             <a
@@ -1040,6 +1171,21 @@ export function TaskDetailDrawer() {
                                             {item.sourceNote}
                                           </p>
                                         )}
+                                        <p className="mono-num mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-[var(--wl-muted)]">
+                                          {formatDateTimeFull(item.createdAt, dateLocale) && (
+                                            <span>
+                                              {t.common.created} {formatDateTimeFull(item.createdAt, dateLocale)}
+                                            </span>
+                                          )}
+                                          {item.isResolved &&
+                                            item.resolvedAt &&
+                                            formatDateTimeFull(item.resolvedAt, dateLocale) && (
+                                              <span>
+                                                · {t.taskDetail.resolvedAtPrefix}{' '}
+                                                {formatDateTimeFull(item.resolvedAt, dateLocale)}
+                                              </span>
+                                            )}
+                                        </p>
                                       </div>
                                     </div>
                                     <div className="flex shrink-0 items-center gap-1">

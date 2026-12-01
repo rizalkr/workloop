@@ -19,9 +19,16 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { cn } from '@/lib/cn';
 import { triggerFormSubmitOnModEnter } from '@/lib/keyboard';
 import { useLocale } from './locale-provider';
-import { PriorityText, StatusBadge } from './task-badges';
+import {
+  formatDateShort,
+  formatDateTimeFull,
+  formatDueShort,
+  PriorityText,
+  StatusBadge,
+} from './task-badges';
 
 interface ReviewShareState {
   pinRequired: boolean;
@@ -43,7 +50,7 @@ interface ReviewShareState {
 }
 
 export function PublicReviewShare({ token }: { token: string }) {
-  const { locale, toggleLocale, t } = useLocale();
+  const { locale, dateLocale, toggleLocale, t } = useLocale();
   const [data, setData] = useState<ReviewShareState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -261,6 +268,7 @@ export function PublicReviewShare({ token }: { token: string }) {
 
   const task = data?.task;
   const latestRound = task?.revisionRounds[0] ?? null;
+  const dueInfo = task ? formatDueShort(task.dueAt, dateLocale) : null;
 
   return (
     <div className="min-h-screen bg-[var(--wl-bg)] px-4 py-8">
@@ -350,8 +358,20 @@ export function PublicReviewShare({ token }: { token: string }) {
             <section className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold text-[var(--wl-text)]">{task.title}</h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <PriorityText priority={task.priority} />
+                  {dueInfo && (
+                    <span
+                      className={cn(
+                        'mono-num text-xs',
+                        dueInfo.isOverdue && task.status !== 'done'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-[var(--wl-muted)]',
+                      )}
+                    >
+                      {t.common.due} {dueInfo.fullLabel}
+                    </span>
+                  )}
                   {task.currentRoundNumber > 0 && (
                     <span className="mono-num rounded border border-[var(--wl-border)] bg-[var(--wl-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--wl-text)]">
                       v{task.currentRoundNumber}
@@ -383,8 +403,13 @@ export function PublicReviewShare({ token }: { token: string }) {
                         <FileText className="size-3.5 shrink-0 text-indigo-500" />
                         <span className="truncate">{att.originalFilename}</span>
                       </span>
-                      <span className="mono-num ml-2 shrink-0 text-[10px] text-[var(--wl-muted)]">
-                        {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
+                      <span className="mono-num ml-2 flex shrink-0 items-center gap-2 text-[10px] text-[var(--wl-muted)]">
+                        <span>{Math.max(1, Math.round(att.sizeBytes / 1024))} KB</span>
+                        {formatDateShort(att.createdAt, dateLocale) && (
+                          <span title={formatDateTimeFull(att.createdAt, dateLocale) ?? undefined}>
+                            {formatDateShort(att.createdAt, dateLocale)}
+                          </span>
+                        )}
                       </span>
                     </button>
                   ))}
@@ -511,7 +536,7 @@ export function PublicReviewShare({ token }: { token: string }) {
                       className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-4"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="mono-num rounded bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
                             v{round.versionNumber}
                           </span>
@@ -519,6 +544,17 @@ export function PublicReviewShare({ token }: { token: string }) {
                             {round.decision.replace('_', ' ')}
                             {round.decidedBy ? ` (${round.decidedBy})` : ''}
                           </span>
+                          {formatDateTimeFull(round.createdAt, dateLocale) && (
+                            <span className="mono-num text-[11px] text-[var(--wl-muted)]">
+                              {formatDateTimeFull(round.createdAt, dateLocale)}
+                            </span>
+                          )}
+                          {round.decidedAt && formatDateTimeFull(round.decidedAt, dateLocale) && (
+                            <span className="mono-num text-[11px] text-[var(--wl-muted)]">
+                              · {t.taskDetail.decidedAtPrefix}{' '}
+                              {formatDateTimeFull(round.decidedAt, dateLocale)}
+                            </span>
+                          )}
                         </div>
                         {round.previewUrl && /^https?:\/\//i.test(round.previewUrl) && (
                           <a
@@ -556,6 +592,22 @@ export function PublicReviewShare({ token }: { token: string }) {
                                   {item.sourceNote}
                                 </p>
                               )}
+                              <p className="mono-num mt-0.5 flex flex-wrap items-center gap-x-2 pl-3 text-[10px] text-[var(--wl-muted)]">
+                                {formatDateTimeFull(item.createdAt, dateLocale) && (
+                                  <span>
+                                    {t.common.created}{' '}
+                                    {formatDateTimeFull(item.createdAt, dateLocale)}
+                                  </span>
+                                )}
+                                {item.isResolved &&
+                                  item.resolvedAt &&
+                                  formatDateTimeFull(item.resolvedAt, dateLocale) && (
+                                    <span>
+                                      · {t.taskDetail.resolvedAtPrefix}{' '}
+                                      {formatDateTimeFull(item.resolvedAt, dateLocale)}
+                                    </span>
+                                  )}
+                              </p>
                             </li>
                           ))}
                         </ul>

@@ -4,7 +4,14 @@ import { formatProjectCategory, type TaskDto } from '@workloop/shared';
 import { AlertCircle, CheckCircle2, Clock, GitPullRequestDraft, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale } from '@/components/locale-provider';
-import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
+import {
+  formatDateShort,
+  formatDateTimeFull,
+  formatDueShort,
+  PriorityText,
+  StatusBadge,
+  TagPill,
+} from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
@@ -23,6 +30,8 @@ function BentoTaskRow({ task }: { task: TaskDto }) {
   const { openTask, updateTaskStatus } = useWorkspace();
   const { t, dateLocale } = useLocale();
   const due = formatDueShort(task.dueAt, dateLocale);
+  const createdShort = formatDateShort(task.createdAt, dateLocale);
+  const createdFull = formatDateTimeFull(task.createdAt, dateLocale);
 
   return (
     <div className="group flex items-start justify-between gap-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2.5 transition hover:border-indigo-500/40">
@@ -46,6 +55,7 @@ function BentoTaskRow({ task }: { task: TaskDto }) {
           <PriorityText priority={task.priority} />
           {due && (
             <span
+              title={due.fullLabel}
               className={cn(
                 'mono-num text-[11px]',
                 due.isOverdue && task.status !== 'done'
@@ -53,7 +63,15 @@ function BentoTaskRow({ task }: { task: TaskDto }) {
                   : 'text-[var(--wl-muted)]',
               )}
             >
-              {due.label}
+              {t.common.due} {due.label}
+            </span>
+          )}
+          {createdShort && (
+            <span
+              title={createdFull ?? undefined}
+              className="mono-num text-[11px] text-[var(--wl-muted)]"
+            >
+              {t.common.created} {createdShort}
             </span>
           )}
           {task.tags.slice(0, 3).map((tag) => (

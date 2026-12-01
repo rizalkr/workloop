@@ -10,7 +10,14 @@ import { CheckCircle2, LayoutGrid, List, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useKeyboard } from '@/components/keyboard-provider';
 import { useLocale } from '@/components/locale-provider';
-import { formatDueShort, PriorityText, StatusBadge, TagPill } from '@/components/task-badges';
+import {
+  formatDateShort,
+  formatDateTimeFull,
+  formatDueShort,
+  PriorityText,
+  StatusBadge,
+  TagPill,
+} from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
@@ -161,6 +168,10 @@ export default function BoardPage() {
                 <div className="space-y-2.5">
                   {colTasks.map((task) => {
                     const due = formatDueShort(task.dueAt, dateLocale);
+                    const createdShort = formatDateShort(task.createdAt, dateLocale);
+                    const createdFull = formatDateTimeFull(task.createdAt, dateLocale);
+                    const completedShort = formatDateShort(task.completedAt, dateLocale);
+                    const completedFull = formatDateTimeFull(task.completedAt, dateLocale);
                     return (
                       <div
                         key={task.id}
@@ -191,21 +202,37 @@ export default function BoardPage() {
                           </div>
                         )}
 
-                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--wl-border)] pt-2">
+                        <div className="mono-num mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-[var(--wl-muted)]">
+                          {createdShort && (
+                            <span title={createdFull ?? undefined}>
+                              {t.common.created} {createdShort}
+                            </span>
+                          )}
+                          {due && (
+                            <span
+                              title={due.fullLabel}
+                              className={cn(
+                                due.isOverdue && task.status !== 'done'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : undefined,
+                              )}
+                            >
+                              {t.common.due} {due.label}
+                            </span>
+                          )}
+                          {task.status === 'done' && completedShort && (
+                            <span
+                              title={completedFull ?? undefined}
+                              className="text-emerald-600 dark:text-emerald-400"
+                            >
+                              {t.common.completed} {completedShort}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--wl-border)] pt-2">
                           <div className="flex items-center gap-2">
                             <PriorityText priority={task.priority} />
-                            {due && (
-                              <span
-                                className={cn(
-                                  'mono-num text-[10px]',
-                                  due.isOverdue && task.status !== 'done'
-                                    ? 'text-red-600 dark:text-red-400'
-                                    : 'text-[var(--wl-muted)]',
-                                )}
-                              >
-                                {due.label}
-                              </span>
-                            )}
                           </div>
 
                           <div className="flex items-center gap-1">
@@ -252,6 +279,7 @@ export default function BoardPage() {
                 <th className="px-3 py-2.5 font-medium">{t.common.status}</th>
                 <th className="px-3 py-2.5 font-medium">{t.common.priority}</th>
                 <th className="px-3 py-2.5 font-medium">{t.common.tags}</th>
+                <th className="px-3 py-2.5 font-medium">{t.common.created}</th>
                 <th className="px-3 py-2.5 font-medium">{t.common.due}</th>
                 <th className="px-4 py-2.5 text-right font-medium">{t.common.action}</th>
               </tr>
@@ -259,6 +287,8 @@ export default function BoardPage() {
             <tbody className="divide-y divide-[var(--wl-border)]">
               {filteredTasks.map((task) => {
                 const due = formatDueShort(task.dueAt, dateLocale);
+                const createdShort = formatDateShort(task.createdAt, dateLocale);
+                const createdFull = formatDateTimeFull(task.createdAt, dateLocale);
                 return (
                   <tr key={task.id} className="hover:bg-[var(--wl-bg)]">
                     <td className="px-4 py-2.5 font-medium text-[var(--wl-text)]">
@@ -283,7 +313,21 @@ export default function BoardPage() {
                         ))}
                       </div>
                     </td>
-                    <td className="mono-num px-3 py-2.5 text-[11px] text-[var(--wl-muted)]">
+                    <td
+                      title={createdFull ?? undefined}
+                      className="mono-num px-3 py-2.5 text-[11px] text-[var(--wl-muted)]"
+                    >
+                      {createdShort ?? '—'}
+                    </td>
+                    <td
+                      title={due?.fullLabel}
+                      className={cn(
+                        'mono-num px-3 py-2.5 text-[11px]',
+                        due?.isOverdue && task.status !== 'done'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-[var(--wl-muted)]',
+                      )}
+                    >
                       {due?.label ?? '—'}
                     </td>
                     <td className="px-4 py-2.5 text-right">

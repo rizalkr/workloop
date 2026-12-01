@@ -2,12 +2,17 @@
 
 import { ArchiveRestore } from 'lucide-react';
 import { useLocale } from '@/components/locale-provider';
-import { StatusBadge, TagPill } from '@/components/task-badges';
+import {
+  formatDateShort,
+  formatDateTimeFull,
+  StatusBadge,
+  TagPill,
+} from '@/components/task-badges';
 import { useWorkspace } from '@/components/workspace-context';
 
 export default function ArchivePage() {
   const { archivedTasks, openTask } = useWorkspace();
-  const { t } = useLocale();
+  const { t, dateLocale } = useLocale();
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -45,9 +50,19 @@ export default function ArchivePage() {
                   ))}
                 </div>
               </div>
-              <span className="mono-num shrink-0 text-xs text-[var(--wl-muted)]">
-                {task.completedAt ? task.completedAt.slice(0, 10) : '—'}
-              </span>
+              <div className="mono-num flex shrink-0 flex-col items-end gap-0.5 text-[11px] text-[var(--wl-muted)]">
+                <span title={formatDateTimeFull(task.completedAt, dateLocale) ?? undefined}>
+                  {t.common.completed}: {formatDateShort(task.completedAt, dateLocale) ?? '—'}
+                </span>
+                <span title={formatDateTimeFull(task.createdAt, dateLocale) ?? undefined}>
+                  {t.common.created}: {formatDateShort(task.createdAt, dateLocale) ?? '—'}
+                </span>
+                {task.archivedAt && formatDateShort(task.archivedAt, dateLocale) && (
+                  <span title={formatDateTimeFull(task.archivedAt, dateLocale) ?? undefined}>
+                    {t.common.archivedAt}: {formatDateShort(task.archivedAt, dateLocale)}
+                  </span>
+                )}
+              </div>
             </button>
           ))}
         </div>

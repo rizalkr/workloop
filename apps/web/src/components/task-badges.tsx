@@ -66,22 +66,61 @@ export function TagPill({ tag }: { tag: TagDto }) {
   );
 }
 
-export function formatDueShort(
-  iso: string | null,
-  dateLocale = 'id-ID',
-): { label: string; isOverdue: boolean } | null {
+function parseValidDate(iso: string | null | undefined): Date | null {
   if (!iso) return null;
-  const target = new Date(iso);
-  if (Number.isNaN(target.getTime())) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
-  const isOverdue = target.getTime() < Date.now();
-  const formatted = new Intl.DateTimeFormat(dateLocale, {
+export function formatDateShort(
+  iso: string | null | undefined,
+  dateLocale = 'id-ID',
+): string | null {
+  const date = parseValidDate(iso);
+  if (!date) return null;
+
+  return new Intl.DateTimeFormat(dateLocale, {
     day: '2-digit',
     month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+export function formatDateTimeFull(
+  iso: string | null | undefined,
+  dateLocale = 'id-ID',
+): string | null {
+  const date = parseValidDate(iso);
+  if (!date) return null;
+
+  return new Intl.DateTimeFormat(dateLocale, {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-  }).format(target);
+  }).format(date);
+}
 
-  return { label: formatted, isOverdue };
+export function toLocalDatetimeInput(iso: string | null | undefined): string {
+  const date = parseValidDate(iso);
+  if (!date) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatDueShort(
+  iso: string | null,
+  dateLocale = 'id-ID',
+): { label: string; fullLabel: string; isOverdue: boolean } | null {
+  const target = parseValidDate(iso);
+  if (!target) return null;
+
+  const isOverdue = target.getTime() < Date.now();
+  const label = formatDateShort(iso, dateLocale);
+  const fullLabel = formatDateTimeFull(iso, dateLocale);
+  if (!label || !fullLabel) return null;
+
+  return { label, fullLabel, isOverdue };
 }

@@ -22,6 +22,7 @@ import type {
   UpdateRecurringRuleInput,
   UpdateRevisionDecisionInput,
   UpdateTagInput,
+  UpdateTaskInput,
 } from '@workloop/shared';
 import {
   createContext,
@@ -71,6 +72,7 @@ interface WorkspaceContextValue {
   consumeAiDraftPrompt: () => void;
   loadTaskDetail: (taskId: string) => Promise<TaskDetailDto | null>;
   createTask: (input: CreateTaskInput) => Promise<TaskDto | null>;
+  updateTask: (taskId: string, input: UpdateTaskInput) => Promise<TaskDetailDto | null>;
   updateTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
   createTag: (name: string, color: string) => Promise<TagDto | null>;
   updateTag: (tagId: string, input: UpdateTagInput) => Promise<TagDto | null>;
@@ -164,7 +166,7 @@ export function WorkspaceProvider({
   const [projects, setProjects] = useState<ProjectDto[]>(initial.projects);
   const [tags, setTags] = useState<TagDto[]>(initial.tags);
   const [tasks, setTasks] = useState<TaskDto[]>(initial.tasks);
-  const [archivedTasks] = useState<TaskDto[]>(initial.archivedTasks);
+  const [archivedTasks, setArchivedTasks] = useState<TaskDto[]>(initial.archivedTasks);
   const [apiKeys, setApiKeys] = useState<ApiKeyDto[]>(initial.apiKeys);
   const [recurringRules, setRecurringRules] = useState<RecurringRuleDto[]>(initial.recurringRules);
   const [notifications, setNotifications] = useState<NotificationDto[]>(initial.notifications);
@@ -293,31 +295,90 @@ export function WorkspaceProvider({
     [initial.mode, projects, setDetailsCache, tags, tasks.length],
   );
 
+  const updateTask = useCallback(
+    async (taskId: string, input: UpdateTaskInput): Promise<TaskDetailDto | null> => {
+      if (initial.mode === 'preview') {
+        const nowIso = new Date().toISOString();
+        const existingTask =
+          tasks.find((t) => t.id === taskId) ??
+          archivedTasks.find((t) => t.id === taskId) ??
+          detailsCacheRef.current[taskId] ??
+          null;
+        if (!existingTask) return null;
+
+        const nextProject =
+          input.projectId !== undefined
+            ? projects.find((p) => p.id === input.projectId) ?? null
+            : null;
+        const nextTags =
+          input.tagIds !== undefined
+            ? tags.filter((t) => input.tagIds?.includes(t.id))
+            : existingTask.tags;
+
+        const patchTask = <T extends TaskDto>(t: T): T => ({
+          ...t,
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.projectId !== undefined
+            ? {
+                projectId: input.projectId,
+                projectName: nextProject?.name ?? null,
+              }
+            : {}),
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
+          ...(input.requesterName !== undefined ? { requesterName: input.requesterName } : {}),
+          ...(input.position !== undefined ? { position: input.position } : {}),
+          tags: nextTags,
+          updatedAt: nowIso,
+        });
+
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? patchTask(t) : t)));
+        setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? patchTask(t) : t)));
+
+        const cached = detailsCacheRef.current[taskId];
+        const updatedDetail: TaskDetailDto = cached
+          ? patchTask(cached)
+          : {
+              ...patchTask(existingTask),
+              revisionRounds: [],
+              attachments: [],
+              reminders: [],
+            };
+        setDetailsCache((prev) => ({ ...prev, [taskId]: updatedDetail }));
+        return updatedDetail;
+      }
+
+      const res = await fetch(`/api/v1/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const detail = await parseApiJson<TaskDetailDto>(res);
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
+      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? detail : t)));
+      setDetailsCache((prev) => ({ ...prev, [taskId]: detail }));
+      return detail;
+    },
+    [archivedTasks, initial.mode, projects, setDetailsCache, tags, tasks],
+  );
+
   const updateTaskStatus = useCallback(
     async (taskId: string, status: TaskStatus) => {
       const nowIso = new Date().toISOString();
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === taskId
-            ? {
-                ...t,
-                status,
-                completedAt: status === 'done' ? nowIso : null,
-                updatedAt: nowIso,
-              }
-            : t,
-        ),
-      );
+      const applyStatus = <T extends TaskDto>(t: T): T => ({
+        ...t,
+        status,
+        completedAt: status === 'done' ? nowIso : null,
+        updatedAt: nowIso,
+      });
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? applyStatus(t) : t)));
+      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? applyStatus(t) : t)));
       setDetailsCache((prev) =>
         prev[taskId]
           ? {
               ...prev,
-              [taskId]: {
-                ...prev[taskId],
-                status,
-                completedAt: status === 'done' ? nowIso : null,
-                updatedAt: nowIso,
-              },
+              [taskId]: applyStatus(prev[taskId]),
             }
           : prev,
       );
@@ -1366,6 +1427,7 @@ export function WorkspaceProvider({
       consumeAiDraftPrompt,
       loadTaskDetail,
       createTask,
+      updateTask,
       updateTaskStatus,
       createTag,
       updateTag,
@@ -1460,6 +1522,7 @@ export function WorkspaceProvider({
       updateRecurringRule,
       updateRevisionItem,
       updateTag,
+      updateTask,
       updateTaskStatus,
       uploadTaskAttachment,
     ],
