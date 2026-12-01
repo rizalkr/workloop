@@ -672,9 +672,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/db/rls.sql": {
-    "mtime": 1795942448.280092,
-    "seen": 1796001226.4362144,
-    "ast_hash": "",
+    "mtime": 1796013148.4200354,
+    "seen": 1796085733.2542534,
+    "ast_hash": "cc889e125a2ca66869fd5fc8a6a67ef8",
     "semantic_hash": ""
   },
   "scripts/seed-dev.sql": {
@@ -714,9 +714,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/lib/i18n/messages.ts": {
-    "mtime": 1796016676.4232297,
-    "seen": 1796016760.163913,
-    "ast_hash": "943becfa60a099a18182d1818d02952a",
+    "mtime": 1796085713.5958273,
+    "seen": 1796085733.2542772,
+    "ast_hash": "37ed685c40aafff0466dadf0144b0962",
     "semantic_hash": ""
   },
   "apps/web/src/components/command-palette.tsx": {
