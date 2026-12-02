@@ -31,7 +31,7 @@ export async function updateSession(request: NextRequest) {
     .some((cookie) => cookie.name.startsWith('sb-'));
 
   if (!hasSupabaseCookie) {
-    if (pathname === '/login' || pathname === '/reset-password') {
+    if (pathname === '/' || pathname === '/login' || pathname === '/reset-password') {
       return response;
     }
     const loginUrl = request.nextUrl.clone();
@@ -60,13 +60,13 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && pathname !== '/login' && pathname !== '/reset-password') {
+  if (!user && pathname !== '/' && pathname !== '/login' && pathname !== '/reset-password') {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && pathname === '/login') {
+  if (user && (pathname === '/' || pathname === '/login')) {
     const todayUrl = request.nextUrl.clone();
     todayUrl.pathname = '/today';
     return NextResponse.redirect(todayUrl);

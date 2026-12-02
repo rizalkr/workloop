@@ -29,6 +29,7 @@ import {
   createTaskReminderSchema,
   createTaskSchema,
   deleteAccountSchema,
+  exportAiFeedbackSchema,
   markNotificationsSchema,
   presignUploadSchema,
   publicPresignUploadSchema,
@@ -491,6 +492,7 @@ function buildSchemas(): Record<string, JsonSchema> {
     UpsertAiSettingsInput: zodToOpenApiSchema(upsertAiSettingsSchema),
     TestAiSettingsInput: zodToOpenApiSchema(testAiSettingsSchema),
     AiFeedbackInput: zodToOpenApiSchema(aiFeedbackSchema),
+    ExportAiFeedbackInput: zodToOpenApiSchema(exportAiFeedbackSchema),
     UpdateAccountProfileInput: zodToOpenApiSchema(updateAccountProfileSchema),
     ChangePasswordInput: zodToOpenApiSchema(changePasswordSchema),
     DeleteAccountInput: zodToOpenApiSchema(deleteAccountSchema),
@@ -511,6 +513,8 @@ function buildSchemas(): Record<string, JsonSchema> {
         shareCookieSecret: { type: 'boolean' },
         distributedRateLimit: { type: 'boolean' },
         aiGateway: { type: 'boolean' },
+        errorTracking: { type: 'boolean' },
+        opsAlerting: { type: 'boolean' },
       }),
     }),
     TagDto: obj({
@@ -968,6 +972,31 @@ function buildSchemas(): Record<string, JsonSchema> {
       rating: nullable(ref('AiFeedbackRating')),
       hasCorrection: { type: 'boolean' },
       createdAt: isoDateTime(),
+    }),
+    AiSftV2Record: obj({
+      messages: {
+        type: 'array',
+        items: { type: 'object', additionalProperties: true },
+      },
+      tools: {
+        type: 'array',
+        items: { type: 'object', additionalProperties: true },
+      },
+      metadata: obj({
+        feedback_id: uuidField(),
+        message_id: uuidField(),
+        rating: nullable(ref('AiFeedbackRating')),
+        has_correction: { type: 'boolean' },
+        trainable: { type: 'boolean' },
+        notes: nullable({ type: 'string' }),
+        created_at: isoDateTime(),
+      }),
+    }),
+    AiSftExportResultDto: obj({
+      exportedCount: { type: 'integer' },
+      markedExported: { type: 'boolean' },
+      exportedAt: isoDateTime(true),
+      records: { type: 'array', items: ref('AiSftV2Record') },
     }),
     AiConversationSummaryDto: obj({
       id: uuidField(),
@@ -1975,6 +2004,34 @@ function buildPaths(): Record<string, Record<string, JsonSchema>> {
         },
       },
     },
+    '/api/v1/ai/feedback/export': {
+      post: {
+        tags: ['AI Assistant'],
+        operationId: 'exportAiFeedbackSft',
+        summary: 'Export unexported AI feedback as SFT v2 JSONL/JSON',
+        description:
+          'Exports trainable `ai_feedback` rows (`exported_to_sft_at IS NULL`) in OpenAI SFT v2 format and stamps `exported_to_sft_at` unless `markExported: false`. Supports interactive session/JWT (owner-scoped) or `CRON_SECRET`.',
+        security: [...INTERACTIVE_SECURITY, { CronSecret: [] }],
+        requestBody: {
+          required: false,
+          content: jsonContent(ref('ExportAiFeedbackInput')),
+        },
+        responses: {
+          '200': {
+            description: 'SFT v2 JSONL stream (`application/x-ndjson`) or JSON envelope (`format: "json"`)',
+            content: {
+              'application/x-ndjson': {
+                schema: { type: 'string' },
+              },
+              'application/json': {
+                schema: okEnvelope(ref('AiSftExportResultDto')),
+              },
+            },
+          },
+          ...scopedErrors({ validation: true, interactiveOnly: true }),
+        },
+      },
+    },
     '/api/v1/ai/health': {
       get: {
         tags: ['AI Assistant'],
@@ -2215,7 +2272,10 @@ function buildPaths(): Record<string, Record<string, JsonSchema>> {
           '200': jsonOk({
             type: 'object',
             required: ['cleanedCount'],
-            properties: { cleanedCount: { type: 'integer' } },
+            properties: {
+              cleanedCount: { type: 'integer' },
+              failedCount: { type: 'integer' },
+            },
           }),
           ...scopedErrors(),
         },

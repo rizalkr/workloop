@@ -4,6 +4,7 @@ import { createSign } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { WorkloopDb } from '@/db';
 import { deviceTokens } from '@/db/schema';
+import { emitOpsAlert, reportError } from './observability';
 
 interface CachedToken {
   accessToken: string;
@@ -99,10 +100,10 @@ export async function sendFcmPushToOwner(
     deepLink?: string | null;
     data?: Record<string, string>;
   },
-): Promise<{ sent: number; deactivated: number; totalDevices: number }> {
+): Promise<{ sent: number; failed: number; deactivated: number; totalDevices: number }> {
   const config = getFcmConfig();
   if (!config) {
-    return { sent: 0, deactivated: 0, totalDevices: 0 };
+    return { sent: 0, failed: 0, deactivated: 0, totalDevices: 0 };
   }
 
   const activeTokens = await db
@@ -111,15 +112,26 @@ export async function sendFcmPushToOwner(
     .where(and(eq(deviceTokens.ownerId, params.ownerId), isNull(deviceTokens.revokedAt)));
 
   if (activeTokens.length === 0) {
-    return { sent: 0, deactivated: 0, totalDevices: 0 };
+    return { sent: 0, failed: 0, deactivated: 0, totalDevices: 0 };
   }
 
   let accessToken: string;
   try {
     accessToken = await getGoogleAccessToken(config);
   } catch (error) {
-    console.error('FCM OAuth error:', error);
-    return { sent: 0, deactivated: 0, totalDevices: activeTokens.length };
+    void reportError(error, {
+      source: 'fcm.oauth',
+      metadata: { totalDevices: activeTokens.length },
+    });
+    void emitOpsAlert({
+      channel: 'fcm',
+      key: 'oauth',
+      severity: 'critical',
+      title: 'FCM OAuth Token Exchange Failed',
+      message: error instanceof Error ? error.message : 'Failed to obtain FCM access token',
+      metadata: { totalDevices: activeTokens.length },
+    });
+    return { sent: 0, failed: activeTokens.length, deactivated: 0, totalDevices: activeTokens.length };
   }
 
   const baseUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, '');
@@ -129,6 +141,8 @@ export async function sendFcmPushToOwner(
   const endpoint = `https://fcm.googleapis.com/v1/projects/${config.projectId}/messages:send`;
   const staleIds: string[] = [];
   let sent = 0;
+  let failed = 0;
+  let firstFailureDetail: string | null = null;
 
   await Promise.all(
     activeTokens.map(async (device) => {
@@ -198,12 +212,37 @@ export async function sendFcmPushToOwner(
         const errorBody = await res.text().catch(() => '');
         if (isUnregisteredFcmError(res.status, errorBody)) {
           staleIds.push(device.id);
+          return;
         }
-      } catch {
-        // Keep notification persistence resilient even when push gateway is unreachable.
+
+        failed += 1;
+        if (!firstFailureDetail) {
+          firstFailureDetail = `FCM HTTP ${res.status}: ${errorBody.slice(0, 200)}`;
+        }
+      } catch (err) {
+        failed += 1;
+        if (!firstFailureDetail) {
+          firstFailureDetail = err instanceof Error ? err.message : 'FCM transport error';
+        }
       }
     }),
   );
+
+  if (failed > 0) {
+    const detail = firstFailureDetail ?? `${failed} device push(es) failed`;
+    void reportError(new Error(detail), {
+      source: 'fcm.delivery',
+      metadata: { sent, failed, deactivated: staleIds.length, totalDevices: activeTokens.length },
+    });
+    void emitOpsAlert({
+      channel: 'fcm',
+      key: 'delivery',
+      severity: 'error',
+      title: 'FCM Push Delivery Failures',
+      message: detail,
+      metadata: { sent, failed, deactivated: staleIds.length, totalDevices: activeTokens.length },
+    });
+  }
 
   if (staleIds.length > 0) {
     await db
@@ -213,5 +252,5 @@ export async function sendFcmPushToOwner(
       .catch(() => {});
   }
 
-  return { sent, deactivated: staleIds.length, totalDevices: activeTokens.length };
+  return { sent, failed, deactivated: staleIds.length, totalDevices: activeTokens.length };
 }

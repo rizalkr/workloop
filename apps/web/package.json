@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:e2e:api": "playwright test --project=api",
     "test:e2e:preview": "E2E_MODE=preview playwright test",
+    "sft:export": "dotenv -e ../../.env.local -- node --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/test-loader.mjs scripts/export-sft-v2.ts",
     "db:generate": "dotenv -e ../../.env.local -- drizzle-kit generate",
     "db:migrate": "dotenv -e ../../.env.local -- drizzle-kit migrate",
     "db:push": "dotenv -e ../../.env.local -- drizzle-kit push",

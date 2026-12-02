@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { emitOpsAlert, reportError } from './observability';
+
 export type EmailProvider = 'resend' | 'brevo';
 
 export interface EmailSendResult {
@@ -121,7 +123,18 @@ export async function sendTransactionalEmailWithResult(params: {
       if (!res.ok) {
         const bodyText = await res.text().catch(() => '');
         const errMsg = extractProviderError(res.status, bodyText);
-        console.error(`Transactional email rejected (${provider}):`, errMsg);
+        void reportError(new Error(errMsg), {
+          source: `mailer.${provider}`,
+          metadata: { provider },
+        });
+        void emitOpsAlert({
+          channel: 'email',
+          key: provider,
+          severity: 'error',
+          title: `Transactional Email Failed (${provider})`,
+          message: errMsg,
+          metadata: { provider },
+        });
         return { ok: false, provider, error: errMsg };
       }
       return { ok: true, provider };
@@ -145,13 +158,35 @@ export async function sendTransactionalEmailWithResult(params: {
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '');
       const errMsg = extractProviderError(res.status, bodyText);
-      console.error(`Transactional email rejected (${provider}):`, errMsg);
+      void reportError(new Error(errMsg), {
+        source: `mailer.${provider}`,
+        metadata: { provider },
+      });
+      void emitOpsAlert({
+        channel: 'email',
+        key: provider,
+        severity: 'error',
+        title: `Transactional Email Failed (${provider})`,
+        message: errMsg,
+        metadata: { provider },
+      });
       return { ok: false, provider, error: errMsg };
     }
     return { ok: true, provider };
   } catch (error) {
     const errMsg = error instanceof Error ? error.message.slice(0, 240) : 'Unknown transport error';
-    console.error(`Transactional email error (${provider}):`, error);
+    void reportError(error, {
+      source: `mailer.${provider}`,
+      metadata: { provider },
+    });
+    void emitOpsAlert({
+      channel: 'email',
+      key: provider,
+      severity: 'error',
+      title: `Transactional Email Failed (${provider})`,
+      message: errMsg,
+      metadata: { provider },
+    });
     return { ok: false, provider, error: errMsg };
   }
 }

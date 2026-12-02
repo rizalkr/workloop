@@ -11,6 +11,10 @@ test.describe('Authentication & Recovery Flows', () => {
       page,
       request,
     }) => {
+      await page.goto('/');
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole('link', { name: 'Open Preview Workspace' })).toBeVisible();
+
       await page.goto('/login');
       await expect(page.getByRole('heading', { name: 'Workloop' })).toBeVisible();
       await expect(page.getByText('Preview Mode Active')).toBeVisible();
@@ -47,6 +51,11 @@ test.describe('Authentication & Recovery Flows', () => {
       await setEnglishLocale(page);
 
       try {
+        // Public landing page at / renders without redirecting unauthenticated users
+        await page.goto('/');
+        await expect(page).toHaveURL(/\/$/);
+        await expect(page.getByRole('link', { name: 'Get Started' })).toBeVisible();
+
         // Unauthenticated workspace visit redirects to /login
         await page.goto('/today');
         await expect(page).toHaveURL(/\/login/);

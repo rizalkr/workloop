@@ -6,6 +6,7 @@ import type { WorkloopDb } from '@/db';
 import { notifications } from '@/db/schema';
 import { sendFcmPushToOwner } from './fcm';
 import { isMailerConfigured, sendTransactionalEmail } from './mailer';
+import { reportError } from './observability';
 
 const EMAIL_ENABLED_TYPES = new Set<NotificationType>([
   'stakeholder_request',
@@ -102,7 +103,15 @@ export async function dispatchNotification(
     );
   }
 
-  await Promise.allSettled(sideEffects);
+  const results = await Promise.allSettled(sideEffects);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      void reportError(result.reason, {
+        source: 'notifications.dispatch',
+        metadata: { type: params.type, notificationId: inserted.id },
+      });
+    }
+  }
 
   return {
     created: true,

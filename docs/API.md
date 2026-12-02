@@ -1018,6 +1018,19 @@ Captures thumbs up/down ratings, user-edited `correctedToolCalls` from Draft Con
 - **Success `201 Created`**: `AiFeedbackResultDto` (`{ id, messageId, rating, hasCorrection, createdAt }`)
 - **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`.
 
+#### `POST /api/v1/ai/feedback/export`
+Exports unexported `ai_feedback` rows (`exported_to_sft_at IS NULL`) in OpenAI SFT v2 training format (JSONL by default, or `{ ok: true, data: AiSftExportResultDto }`) and stamps `exported_to_sft_at` unless `markExported: false`.
+- **Auth**: Interactive session / JWT (scoped to caller) or `CRON_SECRET`
+- **Request Body (`exportAiFeedbackSchema`, optional)**:
+  - `limit` (`integer`, optional, `1..500`, default `200`)
+  - `markExported` (`boolean`, optional, default `true`)
+  - `includeExported` (`boolean`, optional, default `false`)
+  - `includeNegativeOnly` (`boolean`, optional, default `false`)
+  - `format` (`"jsonl" | "json"`, optional, default `"jsonl"`)
+  - `ownerId` (`string` UUID, optional; honored only with `CRON_SECRET`)
+- **Success `200 OK`**: `application/x-ndjson` stream (with `X-Workloop-Export-Count` and `X-Workloop-Export-Marked` headers) or `AiSftExportResultDto` when `format: "json"`.
+- **Errors**: `400 INVALID_JSON`, `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `503 DB_UNCONFIGURED`.
+
 #### `GET /api/v1/ai/health`
 Returns health and configuration status of the active AI source (`server` or `byok`).
 - **Auth**: Interactive session / JWT when Supabase or `LOCAL_DEV_AUTH` is enabled; open in preview mode.

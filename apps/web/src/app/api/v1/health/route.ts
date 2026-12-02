@@ -3,6 +3,7 @@ import { ok } from '@/lib/api-response';
 import { isLocalDevAuthEnabled } from '@/lib/auth';
 import { isFcmServerConfigured } from '@/lib/fcm';
 import { getConfiguredEmailProvider } from '@/lib/mailer';
+import { isErrorTrackingConfigured, isOpsAlertingConfigured } from '@/lib/observability';
 import { isR2Configured } from '@/lib/r2';
 import {
   hasExplicitShareCookieSecret,
@@ -26,6 +27,8 @@ export async function GET() {
       shareCookieSecret: hasExplicitShareCookieSecret(),
       distributedRateLimit: isDistributedRateLimitConfigured(),
       aiGateway: Boolean(process.env.LLM_SERVICE_URL?.trim()),
+      errorTracking: isErrorTrackingConfigured(),
+      opsAlerting: isOpsAlertingConfigured(),
     },
   });
 }

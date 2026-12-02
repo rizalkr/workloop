@@ -12,6 +12,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "pnpm --filter @workloop/web test:e2e",
+    "sft:export": "pnpm --filter @workloop/web sft:export",
     "db:generate": "pnpm --filter @workloop/web db:generate",
     "db:migrate": "pnpm --filter @workloop/web db:migrate",
     "db:push": "pnpm --filter @workloop/web db:push",

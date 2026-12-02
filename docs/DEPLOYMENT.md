@@ -101,6 +101,28 @@ ln -sf .env .env.local
 | `LLM_SKIP_HEALTH_PROBE` | Optional | `false` | Set `true` for serverless/cold-start GPUs so `/api/v1/ai/health` returns `standby` instead of actively probing `/models`. |
 | `AI_SETTINGS_ENCRYPTION_KEY` | For BYOK | — | Symmetric AES-256-GCM key (`>= 16` chars; recommended 64-char hex via `openssl rand -hex 32`). |
 
+### 2.8 Production Observability & Ops Alerting
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `SENTRY_DSN` | Optional | — | Sentry DSN (`https://<publicKey>@<host>/<projectId>`) for zero-dependency Sentry Envelope error reporting from `instrumentation.ts`, cron jobs, FCM, and mailer failures. |
+| `SENTRY_ENVIRONMENT` | Optional | `NODE_ENV` | Environment label sent in Sentry error envelopes. |
+| `SENTRY_RELEASE` | Optional | — | Release/commit SHA tag sent in Sentry error envelopes. |
+| `OPS_ALERT_WEBHOOK_URL` | Optional | — | HTTPS Slack/Discord/generic webhook URL for throttled cron, FCM, R2, and email failure alerts. |
+| `OPS_ALERT_EMAIL` | Optional | — | Ops recipient email for non-email-channel failure alerts (requires Resend/Brevo configured). |
+| `OPS_ALERT_COOLDOWN_MS` | Optional | `900000` | Per-channel/key alert throttle window in milliseconds (`15` minutes default). |
+
+### 2.9 AI SFT v2 Training Export
+
+Export unexported `ai_feedback` rows (`exported_to_sft_at IS NULL`) to OpenAI SFT v2 JSONL format and stamp `exported_to_sft_at`:
+
+```bash
+# CLI export (writes JSONL and stamps exported rows; add --dry-run to preview without stamping)
+pnpm sft:export --out ./exports/workloop-sft-v2.jsonl --limit 200
+```
+
+Or via HTTP: `POST /api/v1/ai/feedback/export` (authenticated with interactive session/JWT or `Authorization: Bearer $CRON_SECRET`).
+
 ---
 
 ## 3. Setup Modes

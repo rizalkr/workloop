@@ -329,6 +329,15 @@ export const aiFeedbackSchema = z
     { message: 'Provide a rating, correctedToolCalls, or notes' },
   );
 
+export const exportAiFeedbackSchema = z.object({
+  limit: z.number().int().min(1).max(500).default(200),
+  markExported: z.boolean().default(true),
+  includeExported: z.boolean().default(false),
+  includeNegativeOnly: z.boolean().default(false),
+  format: z.enum(['jsonl', 'json']).default('jsonl'),
+  ownerId: z.string().uuid().optional(),
+});
+
 export const aiConversationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(25),
 });

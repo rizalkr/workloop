@@ -31,6 +31,7 @@ import type {
   createTaskReminderSchema,
   createTaskSchema,
   deleteAccountSchema,
+  exportAiFeedbackSchema,
   markNotificationsSchema,
   presignUploadSchema,
   publicPresignUploadSchema,
@@ -73,6 +74,7 @@ export type MarkNotificationsInput = z.infer<typeof markNotificationsSchema>;
 export type RegisterDeviceTokenInput = z.infer<typeof registerDeviceTokenSchema>;
 export type AiChatRequestInput = z.infer<typeof aiChatRequestSchema>;
 export type AiFeedbackInput = z.infer<typeof aiFeedbackSchema>;
+export type ExportAiFeedbackInput = z.infer<typeof exportAiFeedbackSchema>;
 export type UpdateAccountProfileInput = z.infer<typeof updateAccountProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
@@ -385,6 +387,44 @@ export interface AiFeedbackResultDto {
   rating: AiFeedbackRating | null;
   hasCorrection: boolean;
   createdAt: string;
+}
+
+export interface AiSftV2ToolCall {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export interface AiSftV2Message {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: AiSftV2ToolCall[];
+}
+
+export interface AiSftV2Record {
+  messages: AiSftV2Message[];
+  tools: ReadonlyArray<Record<string, unknown>>;
+  metadata: {
+    feedback_id: string;
+    message_id: string;
+    rating: AiFeedbackRating | null;
+    has_correction: boolean;
+    trainable: boolean;
+    notes: string | null;
+    created_at: string;
+  };
+}
+
+export interface AiSftExportResultDto {
+  exportedCount: number;
+  markedExported: boolean;
+  exportedAt: string | null;
+  records: AiSftV2Record[];
 }
 
 export interface AiConversationSummaryDto {
