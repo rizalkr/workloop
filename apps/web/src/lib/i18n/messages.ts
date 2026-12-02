@@ -207,6 +207,11 @@ export const en = {
     copyApiKeyWarning: 'Copy your API key now — it will not be shown again.',
     lastUsed: (dateStr: string) => `Last used ${dateStr}`,
     errCreateApiKey: 'Failed to create API key',
+    openApiTitle: 'OpenAPI 3.1 Specification',
+    openApiDesc:
+      'Machine-readable schema for all /api/v1/* endpoints, Personal API Key scopes, and payloads.',
+    openApiOpen: 'Open JSON',
+    openApiCopyUrl: 'Copy URL',
     byokTitle: 'Personal AI Provider (BYOK — Zero Cold Start)',
     byokSubtitle:
       'Use your own Gemini, Groq, OpenRouter, or custom OpenAI-compatible API key for instant daily responses while keeping Workloop LoRA (Modal) one click away.',
@@ -1012,6 +1017,11 @@ export const id: Messages = {
     copyApiKeyWarning: 'Salin kunci API Anda sekarang — kunci tidak akan ditampilkan lagi.',
     lastUsed: (dateStr: string) => `Terakhir dipakai ${dateStr}`,
     errCreateApiKey: 'Gagal membuat kunci API',
+    openApiTitle: 'Spesifikasi OpenAPI 3.1',
+    openApiDesc:
+      'Skema machine-readable untuk seluruh endpoint /api/v1/*, cakupan Kunci API Pribadi, dan payload.',
+    openApiOpen: 'Buka JSON',
+    openApiCopyUrl: 'Salin URL',
     byokTitle: 'Penyedia AI Pribadi (BYOK — Tanpa Cold Start)',
     byokSubtitle:
       'Gunakan API key Gemini, Groq, OpenRouter, atau OpenAI-compatible Anda sendiri untuk respons harian instan, sementara Workloop LoRA (Modal) tetap siap dipilih kapan saja.',

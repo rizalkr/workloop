@@ -1,6 +1,6 @@
 # Workloop REST & SSE API Reference
 
-Complete reference for the Workloop HTTP API (`/api/v1/*`), covering all **44 route files (66 HTTP handlers)** in `apps/web/src/app/api/v1/`.
+Complete reference for the Workloop HTTP API (`/api/v1/*`), covering all **49 route files (73 HTTP handlers)** in `apps/web/src/app/api/v1/`.
 
 ---
 
@@ -24,7 +24,8 @@ Complete reference for the Workloop HTTP API (`/api/v1/*`), covering all **44 ro
   - [5.11 Share Links Management](#511-share-links-management)
   - [5.12 Public Stakeholder Portals](#512-public-stakeholder-portals)
   - [5.13 AI Assistant & BYOK Settings](#513-ai-assistant--byok-settings)
-  - [5.14 Internal Cron Jobs](#514-internal-cron-jobs)
+  - [5.14 Account Management](#514-account-management)
+  - [5.15 Internal Cron Jobs](#515-internal-cron-jobs)
 - [6. End-to-End cURL Workflows](#6-end-to-end-curl-workflows)
 
 ---
@@ -34,6 +35,16 @@ Complete reference for the Workloop HTTP API (`/api/v1/*`), covering all **44 ro
 - **Base URL**: `/api/v1` (e.g., `http://localhost:3000/api/v1` in local development).
 - **Content-Type**: All request and response payloads use `application/json`, except `POST /api/v1/ai/chat` when `stream: true` (default), which responds with `text/event-stream; charset=utf-8`.
 - **Middleware Behavior**: `/api/v1/` is listed in `PUBLIC_PREFIXES` (`apps/web/src/lib/supabase/middleware.ts`), so unauthenticated API calls are never redirected to `/login`. Every route enforces authentication internally and returns structured JSON errors.
+
+### Machine-Readable OpenAPI 3.1 Spec
+
+Workloop publishes an auto-generated **OpenAPI 3.1.0** specification synced with `@workloop/shared` Zod schemas at:
+
+- **`GET /api/v1/openapi.json`** (public, raw OpenAPI 3.1 JSON — not wrapped in `{ ok, data }`, cached via `Cache-Control` + `ETag` with `304 Not Modified` support).
+
+```bash
+curl -sS https://www.workloop.my.id/api/v1/openapi.json | jq '.info, (.paths | keys | length)'
+```
 
 ### Standard JSON Response Envelope
 
@@ -152,7 +163,8 @@ Defined in `packages/shared/src/constants.ts`:
 Personal API keys (`wl_live_...`) are explicitly blocked with `403 FORBIDDEN` on:
 - `/api/v1/api-keys` and `/api/v1/api-keys/{id}`
 - `/api/v1/share-links` and `/api/v1/share-links/{id}`
-- `/api/v1/ai/chat`, `/api/v1/ai/feedback`, `/api/v1/ai/settings`, `/api/v1/ai/settings/test`, and `/api/v1/ai/health` (when auth is enabled)
+- `/api/v1/ai/chat`, `/api/v1/ai/feedback`, `/api/v1/ai/conversations`, `/api/v1/ai/conversations/{id}`, `/api/v1/ai/settings`, `/api/v1/ai/settings/test`, and `/api/v1/ai/health` (when auth is enabled)
+- `/api/v1/account` and `/api/v1/account/password` (interactive cookie session only; Bearer JWTs and Personal API keys receive `403 FORBIDDEN`)
 
 Use a Supabase session cookie, Supabase JWT, or Local Dev Auth session for these endpoints.
 
@@ -188,7 +200,7 @@ Defined in `packages/shared/src/constants.ts` and `packages/shared/src/schemas.t
 - **`RECURRING_CADENCES`**: `daily`, `weekly`, `monthly`
 - **`REMINDER_KINDS`**: `custom`, `h_minus_1`, `h_zero`, `overdue`
 - **`NOTIFICATION_TYPES`**: `reminder`, `overdue`, `recurring_spawned`, `stakeholder_request`, `stakeholder_revision`, `stakeholder_approved`
-- **`DEVICE_PLATFORMS`**: `web_fcm`, `android_fcm`
+- **`DEVICE_PLATFORMS`**: `web_fcm`, `android_fcm`, `ios_fcm`
 - **`ALLOWED_ATTACHMENT_MIME_TYPES`**: `image/png`, `image/jpeg`, `image/webp`, `application/pdf`, `text/csv`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - **`MAX_ATTACHMENT_SIZE_BYTES`**: `15728640` (15 MiB)
 - **`AI_PROVIDER_SOURCES`**: `server`, `byok`
@@ -202,6 +214,7 @@ Defined in `packages/shared/src/constants.ts` and `packages/shared/src/schemas.t
 | Method | Endpoint | Auth / Scope | Summary |
 |---|---|---|---|
 | `GET` | `/api/v1/health` | Public | Service & integration status |
+| `GET` | `/api/v1/openapi.json` | Public | Machine-readable OpenAPI 3.1.0 spec |
 | `GET` | `/api/v1/projects` | `tasks:read` | List all projects |
 | `POST` | `/api/v1/projects` | `tasks:write` | Create a project |
 | `GET` | `/api/v1/projects/{id}` | `tasks:read` | Get a single project |
@@ -259,11 +272,17 @@ Defined in `packages/shared/src/constants.ts` and `packages/shared/src/schemas.t
 | `GET` | `/api/v1/public/r/{token}/attachments/{attachmentId}/presign-download` | Share token (+ PIN) | Presign deliverable download |
 | `POST` | `/api/v1/ai/chat` | Interactive only | Agentic AI chat (SSE or JSON) |
 | `POST` | `/api/v1/ai/feedback` | Interactive only | Submit AI SFT feedback |
+| `GET` | `/api/v1/ai/conversations` | Interactive only | List AI chat conversations |
+| `GET` | `/api/v1/ai/conversations/{id}` | Interactive only | Get AI conversation messages & ratings |
+| `DELETE` | `/api/v1/ai/conversations/{id}` | Interactive only | Delete AI conversation |
 | `GET` | `/api/v1/ai/health` | Interactive (if auth on) | Probe AI gateway / BYOK status |
 | `GET` | `/api/v1/ai/settings` | Interactive only | Get BYOK AI settings |
 | `PUT` | `/api/v1/ai/settings` | Interactive only | Save/encrypt BYOK AI settings |
 | `DELETE` | `/api/v1/ai/settings` | Interactive only | Reset BYOK AI settings |
 | `POST` | `/api/v1/ai/settings/test` | Interactive only | Test BYOK model connection |
+| `PATCH` | `/api/v1/account` | Cookie session only | Update account display name |
+| `DELETE` | `/api/v1/account` | Cookie session only | Delete account & all workspace data |
+| `POST` | `/api/v1/account/password` | Cookie session only | Change account password |
 | `POST` | `/api/v1/cron/reminders` | `CRON_SECRET` | Poll due reminders & overdue alerts |
 | `POST` | `/api/v1/cron/daily-digest` | `CRON_SECRET` | Spawn recurring, auto-archive, digest |
 | `POST` | `/api/v1/cron/cleanup-r2` | `CRON_SECRET` | Clean pending R2 uploads >24h |
@@ -275,7 +294,7 @@ Defined in `packages/shared/src/constants.ts` and `packages/shared/src/schemas.t
 ### 5.1 System & Health
 
 #### `GET /api/v1/health`
-Returns service liveness and boolean flags indicating which infrastructure integrations are configured. No authentication required.
+Returns service liveness and integration configuration flags. No authentication required.
 
 - **Success `200 OK`**:
   ```json
@@ -290,11 +309,27 @@ Returns service liveness and boolean flags indicating which infrastructure integ
         "supabaseAuth": true,
         "localDevAuth": false,
         "cloudflareR2": true,
+        "fcmServer": true,
+        "emailMailer": "resend",
+        "cronSecret": true,
+        "shareCookieSecret": true,
+        "distributedRateLimit": true,
         "aiGateway": true
       }
     }
   }
   ```
+
+#### `GET /api/v1/openapi.json`
+Returns the raw **OpenAPI 3.1.0** specification JSON document covering all `/api/v1/*` endpoints, authentication schemes, Personal API Key scopes, and schemas. Public endpoint; not wrapped in `{ "ok": true, "data": ... }`.
+
+- **Response Headers**:
+  - `Content-Type: application/json; charset=utf-8`
+  - `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400`
+  - `ETag: "<16-char-sha256-hex>"`
+  - `Access-Control-Allow-Origin: *`
+- **Success `200 OK`**: Raw OpenAPI 3.1.0 JSON object.
+- **Not Modified `304`**: Returned when `If-None-Match` matches the current `ETag`.
 
 ---
 
@@ -485,16 +520,18 @@ Deletes a task and cascades `task_tags`, `revision_rounds`, `revision_items`, `a
 - **Errors**: `401 UNAUTHORIZED`, `403 FORBIDDEN_SCOPE`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`.
 
 #### `PATCH /api/v1/tasks/{id}/status`
-Moves a task across workflow statuses and optionally updates board `position`.
+Moves a task across workflow statuses, optionally updates board `position`, toggles archive/restore state, and rebalances sibling task positions in a transaction.
 - **Auth**: `tasks:write`
 - **Path Parameters**: `id` (task UUID)
 - **Request Body (`updateTaskStatusSchema`)**:
   - `status` (`TaskStatus`, required)
   - `position?` (`number`, optional finite)
+  - `archived?` (`boolean`, optional; `false` restores an archived task, `true` archives it)
+  - `rebalance?` (`Array<{ id: string (UUID), position: number }>`, optional, max 200 items)
 - **Business Logic**:
-  - Moving to `"done"` sets `completedAt = now` (preserving `archivedAt`).
+  - Moving to `"done"` sets `completedAt = now` (preserving `archivedAt` unless `archived` is explicitly set).
   - Moving to any other status clears both `completedAt = null` and `archivedAt = null` (automatically unarchiving archived tasks).
-- **Success `200 OK`**: `{ "id": "<uuid>", "status": "done", "completedAt": "2026-12-01T...", "updatedAt": "2026-12-01T..." }`
+- **Success `200 OK`**: `{ "id": "<uuid>", "status": "done", "position": 0, "completedAt": "2026-12-01T...", "archivedAt": null, "updatedAt": "2026-12-01T..." }`
 - **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN_SCOPE`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`.
 
 ---
@@ -724,7 +761,7 @@ Registers or refreshes an FCM push token (upserts on `token`, clears `revokedAt`
 - **Auth**: Any valid `resolveApiAuth()` credential (no specific scope enforced).
 - **Request Body (`registerDeviceTokenSchema`)**:
   - `token` (`string`, required, 10-4096 chars)
-  - `platform` (`"web_fcm" | "android_fcm"`, required)
+  - `platform` (`"web_fcm" | "android_fcm" | "ios_fcm"`, required)
   - `deviceLabel` (`string | null`, optional, max 120)
 - **Success `201 Created`**: `DeviceTokenDto`
 - **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `503 DB_UNCONFIGURED`.
@@ -1025,9 +1062,63 @@ Tests an OpenAI-compatible BYOK provider configuration (`GET /models` with fallb
 - **Success `200 OK`**: `AiConnectionTestResultDto` (`{ ok, latencyMs, model, message }`)
 - **Errors**: `400 VALIDATION_ERROR`, `400 API_KEY_REQUIRED`, `400 ENCRYPTION_ERROR`, `400 INVALID_BASE_URL`, `401 UNAUTHORIZED`, `403 FORBIDDEN`.
 
+#### `GET /api/v1/ai/conversations`
+Lists recent AI chat conversations owned by the user, ordered by `updatedAt DESC`.
+- **Auth**: Interactive session / JWT
+- **Query Parameters**:
+  - `limit` (`integer`, optional, `1..50`, default `25`)
+- **Success `200 OK`**: `AiConversationSummaryDto[]` (`{ id, title, messageCount, lastMessagePreview, createdAt, updatedAt }[]`)
+- **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `503 DB_UNCONFIGURED`.
+
+#### `GET /api/v1/ai/conversations/{id}`
+Retrieves messages, parsed Draft Confirmation Cards, and feedback ratings for a conversation.
+- **Auth**: Interactive session / JWT
+- **Path Parameters**: `id` (conversation UUID)
+- **Success `200 OK`**: `AiConversationDetailDto`
+- **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`.
+
+#### `DELETE /api/v1/ai/conversations/{id}`
+Deletes an AI conversation and cascades its stored messages and feedback rows.
+- **Auth**: Interactive session / JWT
+- **Path Parameters**: `id` (conversation UUID)
+- **Success `200 OK`**: `{ "id": "<uuid>", "deleted": true }`
+- **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`.
+
 ---
 
-### 5.14 Internal Cron Jobs
+### 5.14 Account Management
+
+All endpoints in this group require an **interactive cookie session** (`authType === "session"`); Personal API keys and Bearer JWTs receive `403 FORBIDDEN`.
+
+#### `PATCH /api/v1/account`
+Updates the signed-in user's display name in Supabase user metadata (`full_name` and `display_name`).
+- **Auth**: Interactive cookie session only
+- **Request Body (`updateAccountProfileSchema`)**:
+  - `displayName` (`string`, required, max 80)
+- **Success `200 OK`**: `{ "email": "user@example.com", "displayName": "Rizal" }`
+- **Errors**: `400 VALIDATION_ERROR`, `400 ACCOUNT_UPDATE_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `503 AUTH_UNCONFIGURED`.
+
+#### `DELETE /api/v1/account`
+Permanently deletes all workspace data owned by the user in a database transaction, deletes the Supabase Auth user via `SUPABASE_SERVICE_ROLE_KEY`, and removes R2 attachment objects.
+- **Auth**: Interactive cookie session only
+- **Request Body (`deleteAccountSchema`)**:
+  - `currentPassword` (`string`, required when Supabase Auth is configured, max 128)
+  - `confirmation` (`"DELETE"`, required literal)
+- **Success `200 OK`**: `{ "deleted": true }`
+- **Errors**: `400 VALIDATION_ERROR`, `400 INVALID_CURRENT_PASSWORD`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `503 DB_UNCONFIGURED`, `503 ACCOUNT_DELETE_UNCONFIGURED`, `503 AUTH_UNCONFIGURED`.
+
+#### `POST /api/v1/account/password`
+Verifies the user's current password and updates to a new password.
+- **Auth**: Interactive cookie session only
+- **Request Body (`changePasswordSchema`)**:
+  - `currentPassword` (`string`, required, 1-128)
+  - `newPassword` (`string`, required, 6-128)
+- **Success `200 OK`**: `{ "updated": true }`
+- **Errors**: `400 VALIDATION_ERROR`, `400 PASSWORD_UNCHANGED`, `400 INVALID_CURRENT_PASSWORD`, `400 PASSWORD_UPDATE_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `503 AUTH_UNCONFIGURED`.
+
+---
+
+### 5.15 Internal Cron Jobs
 
 Scheduled via Supabase `pg_cron` + `pg_net` (`apps/web/src/db/pg_cron.sql`) or external scheduler. All routes require `Authorization: Bearer <CRON_SECRET>`.
 

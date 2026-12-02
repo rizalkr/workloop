@@ -22,3 +22,8 @@ pnpm-debug.log*
 
 # Knowledge graph cache
 graphify-out/
+
+# Playwright E2E
+playwright-report/
+test-results/
+apps/web/playwright/.auth/

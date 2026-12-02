@@ -45,7 +45,7 @@ export async function PATCH(
         ? null
         : parsed.data.archived === false
           ? now
-          : sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL AND ${tasks.archivedAt} IS NULL THEN ${tasks.completedAt} ELSE ${now} END`;
+          : sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL AND ${tasks.archivedAt} IS NULL THEN ${tasks.completedAt} ELSE ${now.toISOString()}::timestamptz END`;
 
     const db = getDb();
     const updated = await db.transaction(async (tx) => {

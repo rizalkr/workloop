@@ -5,7 +5,7 @@ import {
   type AiHealthDto,
   type ApiKeyScope,
 } from '@workloop/shared';
-import { Check, Copy, KeyRound, Sparkles } from 'lucide-react';
+import { Check, Copy, ExternalLink, FileJson2, KeyRound, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AiByokSettings } from '@/components/ai-byok-settings';
 import { useLocale } from '@/components/locale-provider';
@@ -25,6 +25,7 @@ export function DeveloperSettingsTab({ onError }: DeveloperSettingsTabProps) {
   const [expiryDays, setExpiryDays] = useState<string>('90');
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedSpecUrl, setCopiedSpecUrl] = useState(false);
   const [aiHealth, setAiHealth] = useState<AiHealthDto | null>(null);
 
   const refreshAiHealth = useCallback(() => {
@@ -73,6 +74,13 @@ export function DeveloperSettingsTab({ onError }: DeveloperSettingsTabProps) {
     await navigator.clipboard.writeText(revealedToken);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function copyOpenApiUrl() {
+    const specUrl = `${window.location.origin}/api/v1/openapi.json`;
+    await navigator.clipboard.writeText(specUrl);
+    setCopiedSpecUrl(true);
+    setTimeout(() => setCopiedSpecUrl(false), 2000);
   }
 
   return (
@@ -159,6 +167,45 @@ export function DeveloperSettingsTab({ onError }: DeveloperSettingsTabProps) {
             <p className="text-xs text-[var(--wl-muted)]">
               {t.settings.apiKeysDescPrefix} <code className="mono-num">/api/v1/tasks</code>.
             </p>
+          </div>
+        </div>
+
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3.5 py-2.5">
+          <div className="flex items-start gap-2.5">
+            <FileJson2 className="mt-0.5 size-4 shrink-0 text-indigo-500" />
+            <div>
+              <p className="text-xs font-medium text-[var(--wl-text)]">
+                {t.settings.openApiTitle}{' '}
+                <code className="mono-num rounded bg-[var(--wl-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--wl-muted)]">
+                  /api/v1/openapi.json
+                </code>
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--wl-muted)]">{t.settings.openApiDesc}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void copyOpenApiUrl()}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:border-indigo-500/50"
+            >
+              {copiedSpecUrl ? (
+                <Check className="size-3.5 text-emerald-500" />
+              ) : (
+                <Copy className="size-3.5" />
+              )}
+              {copiedSpecUrl ? t.common.copied : t.settings.openApiCopyUrl}
+            </button>
+            <a
+              href="/api/v1/openapi.json"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-500/15 dark:text-indigo-300"
+            >
+              {t.settings.openApiOpen}
+              <ExternalLink className="size-3.5" />
+            </a>
           </div>
         </div>
 

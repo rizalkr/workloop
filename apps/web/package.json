@@ -9,6 +9,9 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "test": "node --conditions=react-server --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/test-loader.mjs --test 'src/**/*.test.ts'",
+    "test:e2e": "playwright test",
+    "test:e2e:api": "playwright test --project=api",
+    "test:e2e:preview": "E2E_MODE=preview playwright test",
     "db:generate": "dotenv -e ../../.env.local -- drizzle-kit generate",
     "db:migrate": "dotenv -e ../../.env.local -- drizzle-kit migrate",
     "db:push": "dotenv -e ../../.env.local -- drizzle-kit push",
@@ -34,6 +37,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.1.6",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
