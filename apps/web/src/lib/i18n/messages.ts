@@ -539,12 +539,31 @@ export const en = {
     previewDesc:
       'Supabase credentials are not set in .env.local. You can inspect the full workspace UI directly in local preview mode.',
     openPreview: 'Open Preview Workspace',
+    signInTitle: 'Sign in to your account',
+    signInDesc: 'Enter your email and password to continue to your workspace.',
+    signUpTitle: 'Create your account',
+    signUpDesc:
+      'Enter your email and set a password to create your Workloop workspace. We will send a confirmation link to activate your account.',
     emailLabel: 'Email Address',
     emailPlaceholder: 'you@company.com',
     passwordLabel: 'Password',
     passwordPlaceholder: 'Minimum 6 characters',
-    signUpNotice:
-      'Account created. Check your inbox or sign in directly if confirmation is disabled.',
+    signInPasswordPlaceholder: 'Enter your password',
+    passwordHint: 'At least 6 characters.',
+    confirmPasswordLabel: 'Confirm Password',
+    confirmPasswordPlaceholder: 'Re-enter your password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    errPasswordTooShort: 'Password must be at least 6 characters.',
+    errPasswordMismatch: 'Passwords do not match.',
+    signUpNotice: (email: string) =>
+      `Account created for ${email}. Check your inbox (and spam folder) and click the confirmation link to activate your account before signing in.`,
+    resendConfirmation: 'Resend confirmation email',
+    resendingConfirmation: 'Sending...',
+    resendConfirmationCooldown: (seconds: number) => `Resend available in ${seconds}s`,
+    resendConfirmationSuccess: (email: string) =>
+      `Confirmation email resent to ${email}. Check your inbox and spam folder.`,
+    errResendConfirmation: 'Failed to resend confirmation email. Please try again shortly.',
     confirmedNotice: 'Email confirmed. You can now sign in to Workloop.',
     errConfirmExpired:
       'This confirmation link has expired. Please sign in or request a new confirmation email.',
@@ -557,7 +576,7 @@ export const en = {
     createAccount: 'Create Account',
     signIn: 'Sign In to Workloop',
     toggleHaveAccount: 'Already have an account? Sign in',
-    toggleFirstTime: 'First time? Create owner account',
+    toggleFirstTime: "Don't have an account? Create one",
     forgotPassword: 'Forgot password?',
     forgotTitle: 'Reset your password',
     forgotDesc: 'Enter your account email and we will send you a password reset link.',
@@ -1231,12 +1250,31 @@ export const id: Messages = {
     previewDesc:
       'Kredensial Supabase belum diatur di .env.local. Anda dapat meninjau seluruh antarmuka ruang kerja dalam mode pratinjau lokal.',
     openPreview: 'Buka Ruang Kerja Pratinjau',
+    signInTitle: 'Masuk ke akun Anda',
+    signInDesc: 'Masukkan email dan kata sandi untuk melanjutkan ke ruang kerja Anda.',
+    signUpTitle: 'Buat akun baru',
+    signUpDesc:
+      'Masukkan email dan buat kata sandi untuk mulai menggunakan Workloop. Kami akan mengirimkan tautan konfirmasi untuk mengaktifkan akun Anda.',
     emailLabel: 'Alamat Email',
     emailPlaceholder: 'anda@perusahaan.com',
     passwordLabel: 'Kata Sandi',
     passwordPlaceholder: 'Minimal 6 karakter',
-    signUpNotice:
-      'Akun berhasil dibuat. Periksa kotak masuk atau langsung masuk jika konfirmasi dinonaktifkan.',
+    signInPasswordPlaceholder: 'Masukkan kata sandi',
+    passwordHint: 'Minimal 6 karakter.',
+    confirmPasswordLabel: 'Konfirmasi Kata Sandi',
+    confirmPasswordPlaceholder: 'Masukkan ulang kata sandi',
+    showPassword: 'Tampilkan kata sandi',
+    hidePassword: 'Sembunyikan kata sandi',
+    errPasswordTooShort: 'Kata sandi minimal harus 6 karakter.',
+    errPasswordMismatch: 'Kata sandi tidak cocok.',
+    signUpNotice: (email: string) =>
+      `Akun untuk ${email} berhasil dibuat. Periksa kotak masuk (atau folder spam) dan klik tautan konfirmasi untuk mengaktifkan akun sebelum masuk.`,
+    resendConfirmation: 'Kirim ulang email konfirmasi',
+    resendingConfirmation: 'Mengirim...',
+    resendConfirmationCooldown: (seconds: number) => `Kirim ulang tersedia dalam ${seconds} dtk`,
+    resendConfirmationSuccess: (email: string) =>
+      `Email konfirmasi telah dikirim ulang ke ${email}. Periksa kotak masuk dan folder spam Anda.`,
+    errResendConfirmation: 'Gagal mengirim ulang email konfirmasi. Silakan coba lagi sebentar lagi.',
     confirmedNotice: 'Email berhasil dikonfirmasi. Anda sekarang dapat masuk ke Workloop.',
     errConfirmExpired:
       'Tautan konfirmasi ini sudah kedaluwarsa. Silakan masuk atau minta email konfirmasi baru.',
@@ -1249,7 +1287,7 @@ export const id: Messages = {
     createAccount: 'Buat Akun',
     signIn: 'Masuk ke Workloop',
     toggleHaveAccount: 'Sudah punya akun? Masuk',
-    toggleFirstTime: 'Baru pertama kali? Buat akun pemilik',
+    toggleFirstTime: 'Belum punya akun? Buat akun',
     forgotPassword: 'Lupa kata sandi?',
     forgotTitle: 'Atur ulang kata sandi',
     forgotDesc:

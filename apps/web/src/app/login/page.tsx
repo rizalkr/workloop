@@ -1,9 +1,9 @@
 'use client';
 
-import { ArrowRight, Layers, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Layers, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useLocale } from '@/components/locale-provider';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 
@@ -15,11 +15,20 @@ function LoginContent() {
   const configured = isSupabaseClientConfigured();
   const { locale, toggleLocale, t } = useLocale();
 
-  const [mode, setMode] = useState<AuthMode>(() =>
-    searchParams.get('mode') === 'forgot' ? 'forgot' : 'signin',
-  );
+  const [mode, setMode] = useState<AuthMode>(() => {
+    const modeParam = searchParams.get('mode');
+    if (modeParam === 'forgot') return 'forgot';
+    if (modeParam === 'signup') return 'signup';
+    return 'signin';
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -39,10 +48,21 @@ function LoginContent() {
   const displayedError = error ?? (!dismissedQueryBanner ? queryError : null);
   const displayedNotice = notice ?? (!dismissedQueryBanner ? queryNotice : null);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
   function switchMode(nextMode: AuthMode) {
-    if (nextMode === 'forgot' || mode === 'forgot') {
-      setPassword('');
-    }
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setPendingConfirmationEmail(null);
+    setResendCooldown(0);
     setMode(nextMode);
     setError(null);
     setNotice(null);
@@ -53,16 +73,28 @@ function LoginContent() {
     e.preventDefault();
     if (!configured) return;
 
-    setLoading(true);
     setError(null);
     setNotice(null);
     setDismissedQueryBanner(true);
 
+    if (mode === 'signup') {
+      if (password.length < 6) {
+        setError(t.login.errPasswordTooShort);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError(t.login.errPasswordMismatch);
+        return;
+      }
+    }
+
+    setLoading(true);
     const normalizedEmail = email.trim();
 
     try {
       const supabase = createBrowserSupabaseClient();
       if (mode === 'forgot') {
+        setPendingConfirmationEmail(null);
         const redirectTo = `${window.location.origin}/auth/confirm?next=/reset-password`;
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
           redirectTo,
@@ -82,7 +114,12 @@ function LoginContent() {
           router.refresh();
           return;
         }
-        setNotice(t.login.signUpNotice);
+        setPendingConfirmationEmail(normalizedEmail);
+        setPassword('');
+        setConfirmPassword('');
+        setShowPassword(false);
+        setShowConfirmPassword(false);
+        setNotice(t.login.signUpNotice(normalizedEmail));
         setMode('signin');
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -90,6 +127,7 @@ function LoginContent() {
           password,
         });
         if (signInError) throw signInError;
+        setPendingConfirmationEmail(null);
         router.push('/today');
         router.refresh();
       }
@@ -97,6 +135,32 @@ function LoginContent() {
       setError(err instanceof Error ? err.message : t.login.errAuth);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleResendConfirmation() {
+    if (!configured || !pendingConfirmationEmail || resending || resendCooldown > 0) return;
+
+    setResending(true);
+    setError(null);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const emailRedirectTo = `${window.location.origin}/auth/confirm?next=/today`;
+      const { error: resendError } = await supabase.auth.resend({
+        type: 'signup',
+        email: pendingConfirmationEmail,
+        options: { emailRedirectTo },
+      });
+      if (resendError) {
+        setError(resendError.message || t.login.errResendConfirmation);
+        return;
+      }
+      setNotice(t.login.resendConfirmationSuccess(pendingConfirmationEmail));
+      setResendCooldown(60);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.login.errResendConfirmation);
+    } finally {
+      setResending(false);
     }
   }
 
@@ -146,14 +210,22 @@ function LoginContent() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'forgot' && (
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--wl-text)]">
-                  {t.login.forgotTitle}
-                </h2>
-                <p className="mt-1 text-xs text-[var(--wl-muted)]">{t.login.forgotDesc}</p>
-              </div>
-            )}
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--wl-text)]">
+                {mode === 'forgot'
+                  ? t.login.forgotTitle
+                  : mode === 'signup'
+                    ? t.login.signUpTitle
+                    : t.login.signInTitle}
+              </h2>
+              <p className="mt-1 text-xs text-[var(--wl-muted)]">
+                {mode === 'forgot'
+                  ? t.login.forgotDesc
+                  : mode === 'signup'
+                    ? t.login.signUpDesc
+                    : t.login.signInDesc}
+              </p>
+            </div>
 
             <div>
               <label
@@ -193,17 +265,77 @@ function LoginContent() {
                     </button>
                   )}
                 </div>
-                <input
-                  id="login-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t.login.passwordPlaceholder}
-                  className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                />
+                <div className="relative">
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={mode === 'signup' ? 6 : undefined}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={
+                      mode === 'signup'
+                        ? t.login.passwordPlaceholder
+                        : t.login.signInPasswordPlaceholder
+                    }
+                    className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-2 pl-3 pr-10 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? t.login.hidePassword : t.login.showPassword}
+                    aria-pressed={showPassword}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+                  >
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+                {mode === 'signup' && (
+                  <p className="mt-1 text-[11px] text-[var(--wl-muted)]">{t.login.passwordHint}</p>
+                )}
+              </div>
+            )}
+
+            {mode === 'signup' && (
+              <div>
+                <label
+                  htmlFor="login-confirm-password"
+                  className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]"
+                >
+                  {t.login.confirmPasswordLabel}
+                </label>
+                <div className="relative">
+                  <input
+                    id="login-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder={t.login.confirmPasswordPlaceholder}
+                    className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-2 pl-3 pr-10 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={showConfirmPassword ? t.login.hidePassword : t.login.showPassword}
+                    aria-pressed={showConfirmPassword}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
+                {confirmPassword.length > 0 && password !== confirmPassword && (
+                  <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                    {t.login.errPasswordMismatch}
+                  </p>
+                )}
               </div>
             )}
 
@@ -214,9 +346,23 @@ function LoginContent() {
             )}
 
             {displayedNotice && (
-              <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                {displayedNotice}
-              </p>
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                <p>{displayedNotice}</p>
+                {pendingConfirmationEmail && notice && (
+                  <button
+                    type="button"
+                    onClick={handleResendConfirmation}
+                    disabled={resending || resendCooldown > 0}
+                    className="mt-2 font-medium underline underline-offset-2 hover:opacity-80 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-60"
+                  >
+                    {resending
+                      ? t.login.resendingConfirmation
+                      : resendCooldown > 0
+                        ? t.login.resendConfirmationCooldown(resendCooldown)
+                        : t.login.resendConfirmation}
+                  </button>
+                )}
+              </div>
             )}
 
             <button
