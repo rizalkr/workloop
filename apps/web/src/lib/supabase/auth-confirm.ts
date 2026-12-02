@@ -1,6 +1,7 @@
 import type { EmailOtpType } from '@supabase/supabase-js';
 
 export const DEFAULT_AUTH_REDIRECT = '/today';
+export const RECOVERY_AUTH_REDIRECT = '/reset-password';
 
 export type AuthConfirmErrorCode = 'expired' | 'invalid_link' | 'confirm_failed';
 
@@ -49,6 +50,16 @@ export function sanitizeNextPath(raw: string | null, fallback = DEFAULT_AUTH_RED
   } catch {
     return fallback;
   }
+}
+
+export function resolveAuthConfirmRedirect(
+  nextRaw: string | null,
+  type: EmailOtpType | null,
+): string {
+  if (type === 'recovery') {
+    return RECOVERY_AUTH_REDIRECT;
+  }
+  return sanitizeNextPath(nextRaw, DEFAULT_AUTH_REDIRECT);
 }
 
 export function classifyAuthConfirmError(

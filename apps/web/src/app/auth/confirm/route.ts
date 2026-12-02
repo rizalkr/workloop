@@ -3,7 +3,7 @@ import {
   buildLoginErrorPath,
   classifyAuthConfirmError,
   parseEmailOtpType,
-  sanitizeNextPath,
+  resolveAuthConfirmRedirect,
 } from '@/lib/supabase/auth-confirm';
 import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server';
 
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
   const tokenHash = searchParams.get('token_hash')?.trim() || null;
   const type = parseEmailOtpType(searchParams.get('type'));
   const code = searchParams.get('code')?.trim() || null;
-  const nextPath = sanitizeNextPath(searchParams.get('next'));
+  const nextPath = resolveAuthConfirmRedirect(searchParams.get('next'), type);
   const errorParam = searchParams.get('error');
   const errorCode = searchParams.get('error_code');
   const errorDescription = searchParams.get('error_description');

@@ -558,6 +558,33 @@ export const en = {
     signIn: 'Sign In to Workloop',
     toggleHaveAccount: 'Already have an account? Sign in',
     toggleFirstTime: 'First time? Create owner account',
+    forgotPassword: 'Forgot password?',
+    forgotTitle: 'Reset your password',
+    forgotDesc: 'Enter your account email and we will send you a password reset link.',
+    sendResetLink: 'Send Reset Link',
+    forgotNotice:
+      'If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.',
+    backToSignIn: 'Back to sign in',
+  },
+  resetPassword: {
+    title: 'Set a new password',
+    description: 'Choose a new password with at least 6 characters for your Workloop account.',
+    checkingSession: 'Verifying reset session...',
+    newPasswordLabel: 'New Password',
+    confirmPasswordLabel: 'Confirm New Password',
+    confirmPasswordPlaceholder: 'Re-enter your new password',
+    submitButton: 'Update Password',
+    errTooShort: 'Password must be at least 6 characters.',
+    errMismatch: 'Passwords do not match.',
+    errUpdate: 'Failed to update password. Please request a new reset link.',
+    invalidSessionTitle: 'Reset link expired or invalid',
+    invalidSessionDesc:
+      'This password reset session is no longer active. Request a new reset link to continue.',
+    requestNewLink: 'Request New Reset Link',
+    successTitle: 'Password updated',
+    successDesc:
+      'Your password has been changed. You can now continue to your Workloop workspace.',
+    continueToWorkspace: 'Continue to Workloop',
   },
   publicShare: {
     ticketPortalTag: 'Workloop Ticket Portal',
@@ -1223,6 +1250,34 @@ export const id: Messages = {
     signIn: 'Masuk ke Workloop',
     toggleHaveAccount: 'Sudah punya akun? Masuk',
     toggleFirstTime: 'Baru pertama kali? Buat akun pemilik',
+    forgotPassword: 'Lupa kata sandi?',
+    forgotTitle: 'Atur ulang kata sandi',
+    forgotDesc:
+      'Masukkan email akun Anda dan kami akan mengirimkan tautan untuk mengatur ulang kata sandi.',
+    sendResetLink: 'Kirim Tautan Reset',
+    forgotNotice:
+      'Jika akun dengan email tersebut terdaftar, tautan atur ulang kata sandi telah dikirim. Periksa kotak masuk dan folder spam Anda.',
+    backToSignIn: 'Kembali ke halaman masuk',
+  },
+  resetPassword: {
+    title: 'Buat kata sandi baru',
+    description: 'Pilih kata sandi baru minimal 6 karakter untuk akun Workloop Anda.',
+    checkingSession: 'Memverifikasi sesi reset...',
+    newPasswordLabel: 'Kata Sandi Baru',
+    confirmPasswordLabel: 'Konfirmasi Kata Sandi Baru',
+    confirmPasswordPlaceholder: 'Masukkan ulang kata sandi baru',
+    submitButton: 'Perbarui Kata Sandi',
+    errTooShort: 'Kata sandi minimal harus 6 karakter.',
+    errMismatch: 'Kata sandi tidak cocok.',
+    errUpdate: 'Gagal memperbarui kata sandi. Silakan minta tautan reset baru.',
+    invalidSessionTitle: 'Tautan reset kedaluwarsa atau tidak valid',
+    invalidSessionDesc:
+      'Sesi atur ulang kata sandi ini sudah tidak aktif. Minta tautan reset baru untuk melanjutkan.',
+    requestNewLink: 'Minta Tautan Reset Baru',
+    successTitle: 'Kata sandi diperbarui',
+    successDesc:
+      'Kata sandi Anda telah diubah. Anda sekarang dapat melanjutkan ke ruang kerja Workloop.',
+    continueToWorkspace: 'Lanjut ke Workloop',
   },
   publicShare: {
     ticketPortalTag: 'Portal Tiket Workloop',

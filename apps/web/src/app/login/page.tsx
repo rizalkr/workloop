@@ -7,13 +7,17 @@ import { Suspense, useState, type FormEvent } from 'react';
 import { useLocale } from '@/components/locale-provider';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 
+type AuthMode = 'signin' | 'signup' | 'forgot';
+
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const configured = isSupabaseClientConfigured();
   const { locale, toggleLocale, t } = useLocale();
 
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [mode, setMode] = useState<AuthMode>(() =>
+    searchParams.get('mode') === 'forgot' ? 'forgot' : 'signin',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -35,6 +39,16 @@ function LoginContent() {
   const displayedError = error ?? (!dismissedQueryBanner ? queryError : null);
   const displayedNotice = notice ?? (!dismissedQueryBanner ? queryNotice : null);
 
+  function switchMode(nextMode: AuthMode) {
+    if (nextMode === 'forgot' || mode === 'forgot') {
+      setPassword('');
+    }
+    setMode(nextMode);
+    setError(null);
+    setNotice(null);
+    setDismissedQueryBanner(true);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!configured) return;
@@ -44,12 +58,21 @@ function LoginContent() {
     setNotice(null);
     setDismissedQueryBanner(true);
 
+    const normalizedEmail = email.trim();
+
     try {
       const supabase = createBrowserSupabaseClient();
-      if (isSignUp) {
+      if (mode === 'forgot') {
+        const redirectTo = `${window.location.origin}/auth/confirm?next=/reset-password`;
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+          redirectTo,
+        });
+        if (resetError) throw resetError;
+        setNotice(t.login.forgotNotice);
+      } else if (mode === 'signup') {
         const emailRedirectTo = `${window.location.origin}/auth/confirm?next=/today`;
         const { data, error: signUpError } = await supabase.auth.signUp({
-          email,
+          email: normalizedEmail,
           password,
           options: { emailRedirectTo },
         });
@@ -60,9 +83,12 @@ function LoginContent() {
           return;
         }
         setNotice(t.login.signUpNotice);
-        setIsSignUp(false);
+        setMode('signin');
       } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
         if (signInError) throw signInError;
         router.push('/today');
         router.refresh();
@@ -120,13 +146,27 @@ function LoginContent() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'forgot' && (
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--wl-text)]">
+                  {t.login.forgotTitle}
+                </h2>
+                <p className="mt-1 text-xs text-[var(--wl-muted)]">{t.login.forgotDesc}</p>
+              </div>
+            )}
+
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
+              <label
+                htmlFor="login-email"
+                className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]"
+              >
                 {t.login.emailLabel}
               </label>
               <input
+                id="login-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={t.login.emailPlaceholder}
@@ -134,20 +174,38 @@ function LoginContent() {
               />
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--wl-muted)]">
-                {t.login.passwordLabel}
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.login.passwordPlaceholder}
-                className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-              />
-            </div>
+            {mode !== 'forgot' && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-medium text-[var(--wl-muted)]"
+                  >
+                    {t.login.passwordLabel}
+                  </label>
+                  {mode === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('forgot')}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
+                    >
+                      {t.login.forgotPassword}
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t.login.passwordPlaceholder}
+                  className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-sm text-[var(--wl-text)] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                />
+              </div>
+            )}
 
             {displayedError && (
               <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
@@ -168,21 +226,25 @@ function LoginContent() {
             >
               {loading
                 ? t.login.pleaseWait
-                : isSignUp
-                  ? t.login.createAccount
-                  : t.login.signIn}
+                : mode === 'forgot'
+                  ? t.login.sendResetLink
+                  : mode === 'signup'
+                    ? t.login.createAccount
+                    : t.login.signIn}
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setIsSignUp((prev) => !prev);
-                setError(null);
-                setDismissedQueryBanner(true);
-              }}
+              onClick={() =>
+                switchMode(mode === 'forgot' ? 'signin' : mode === 'signup' ? 'signin' : 'signup')
+              }
               className="w-full text-center text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
             >
-              {isSignUp ? t.login.toggleHaveAccount : t.login.toggleFirstTime}
+              {mode === 'forgot'
+                ? t.login.backToSignIn
+                : mode === 'signup'
+                  ? t.login.toggleHaveAccount
+                  : t.login.toggleFirstTime}
             </button>
           </form>
         )}

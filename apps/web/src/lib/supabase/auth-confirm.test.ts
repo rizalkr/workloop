@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   DEFAULT_AUTH_REDIRECT,
+  RECOVERY_AUTH_REDIRECT,
   buildLoginErrorPath,
   classifyAuthConfirmError,
   parseEmailOtpType,
+  resolveAuthConfirmRedirect,
   sanitizeNextPath,
 } from './auth-confirm.ts';
 
@@ -56,4 +58,15 @@ test('classifyAuthConfirmError and buildLoginErrorPath map expired and generic f
   assert.equal(buildLoginErrorPath('expired'), '/login?auth_error=expired');
   assert.equal(buildLoginErrorPath('invalid_link'), '/login?auth_error=invalid_link');
   assert.equal(buildLoginErrorPath('confirm_failed'), '/login?auth_error=confirm_failed');
+});
+
+test('resolveAuthConfirmRedirect routes recovery tokens to /reset-password and preserves safe non-recovery paths', () => {
+  assert.equal(resolveAuthConfirmRedirect(null, 'recovery'), RECOVERY_AUTH_REDIRECT);
+  assert.equal(resolveAuthConfirmRedirect('/today', 'recovery'), RECOVERY_AUTH_REDIRECT);
+  assert.equal(resolveAuthConfirmRedirect('//evil.com', 'recovery'), RECOVERY_AUTH_REDIRECT);
+
+  assert.equal(resolveAuthConfirmRedirect('/reset-password', null), '/reset-password');
+  assert.equal(resolveAuthConfirmRedirect('/settings?tab=security', 'signup'), '/settings?tab=security');
+  assert.equal(resolveAuthConfirmRedirect(null, 'magiclink'), DEFAULT_AUTH_REDIRECT);
+  assert.equal(resolveAuthConfirmRedirect('https://evil.com', 'signup'), DEFAULT_AUTH_REDIRECT);
 });
