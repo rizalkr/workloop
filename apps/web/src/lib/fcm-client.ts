@@ -46,6 +46,8 @@ export async function requestWebPushToken(): Promise<string> {
   }
 
   const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+  await registration.update().catch(() => {});
+  const readyRegistration = await navigator.serviceWorker.ready;
   const { getApp, getApps, initializeApp } = await import('firebase/app');
   const { getMessaging, getToken, isSupported } = await import('firebase/messaging');
 
@@ -58,7 +60,7 @@ export async function requestWebPushToken(): Promise<string> {
   const messaging = getMessaging(app);
   const token = await getToken(messaging, {
     vapidKey: cfg.vapidKey,
-    serviceWorkerRegistration: registration,
+    serviceWorkerRegistration: readyRegistration,
   });
 
   if (!token) {

@@ -1,3 +1,11 @@
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('push', (event) => {
   if (!event.data) return;
 
@@ -13,11 +21,13 @@ self.addEventListener('push', (event) => {
   const title = notification.title || data.title || 'Workloop';
   const body = notification.body || data.body || 'You have a new Workloop update.';
   const deepLink = data.deepLink || '/today';
+  const tag = data.notificationId || `workloop-push-${Date.now()}`;
 
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      tag: data.notificationId || 'workloop-push',
+      tag,
+      renotify: true,
       data: { deepLink },
     }),
   );

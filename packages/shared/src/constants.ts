@@ -80,7 +80,7 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
-export const DEVICE_PLATFORMS = ['web_fcm', 'android_fcm'] as const;
+export const DEVICE_PLATFORMS = ['web_fcm', 'android_fcm', 'ios_fcm'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
 export const API_KEY_SCOPES = [

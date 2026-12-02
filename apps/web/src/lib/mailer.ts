@@ -2,6 +2,29 @@ import 'server-only';
 
 export type EmailProvider = 'resend' | 'brevo';
 
+export interface EmailSendResult {
+  ok: boolean;
+  provider: EmailProvider | null;
+  error?: string;
+}
+
+function extractProviderError(status: number, bodyText: string): string {
+  const fallback = `Email provider returned HTTP ${status}`;
+  if (!bodyText.trim()) return fallback;
+  try {
+    const parsed = JSON.parse(bodyText) as { message?: unknown; error?: unknown };
+    const rawMsg =
+      typeof parsed.message === 'string'
+        ? parsed.message
+        : typeof parsed.error === 'string'
+          ? parsed.error
+          : bodyText;
+    return `${fallback}: ${rawMsg.trim()}`.slice(0, 240);
+  } catch {
+    return `${fallback}: ${bodyText.trim()}`.slice(0, 240);
+  }
+}
+
 export function getConfiguredEmailProvider(): EmailProvider | null {
   const preferred = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
   const resendKey = process.env.RESEND_API_KEY?.trim();
@@ -60,16 +83,18 @@ function buildEmailHtml(params: {
 </html>`;
 }
 
-export async function sendTransactionalEmail(params: {
+export async function sendTransactionalEmailWithResult(params: {
   to: string;
   subject: string;
   heading: string;
   body: string;
   ctaLabel?: string;
   ctaUrl?: string | null;
-}): Promise<boolean> {
+}): Promise<EmailSendResult> {
   const provider = getConfiguredEmailProvider();
-  if (!provider) return false;
+  if (!provider) {
+    return { ok: false, provider: null, error: 'Email mailer is not configured' };
+  }
 
   const fromEmail = process.env.EMAIL_FROM?.trim() || 'notifications@workloop.local';
   const fromName = process.env.EMAIL_FROM_NAME?.trim() || 'Workloop';
@@ -93,7 +118,13 @@ export async function sendTransactionalEmail(params: {
           text,
         }),
       });
-      return res.ok;
+      if (!res.ok) {
+        const bodyText = await res.text().catch(() => '');
+        const errMsg = extractProviderError(res.status, bodyText);
+        console.error(`Transactional email rejected (${provider}):`, errMsg);
+        return { ok: false, provider, error: errMsg };
+      }
+      return { ok: true, provider };
     }
 
     const brevoKey = process.env.BREVO_API_KEY!.trim();
@@ -111,9 +142,28 @@ export async function sendTransactionalEmail(params: {
         textContent: text,
       }),
     });
-    return res.ok;
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
+      const errMsg = extractProviderError(res.status, bodyText);
+      console.error(`Transactional email rejected (${provider}):`, errMsg);
+      return { ok: false, provider, error: errMsg };
+    }
+    return { ok: true, provider };
   } catch (error) {
+    const errMsg = error instanceof Error ? error.message.slice(0, 240) : 'Unknown transport error';
     console.error(`Transactional email error (${provider}):`, error);
-    return false;
+    return { ok: false, provider, error: errMsg };
   }
+}
+
+export async function sendTransactionalEmail(params: {
+  to: string;
+  subject: string;
+  heading: string;
+  body: string;
+  ctaLabel?: string;
+  ctaUrl?: string | null;
+}): Promise<boolean> {
+  const result = await sendTransactionalEmailWithResult(params);
+  return result.ok;
 }

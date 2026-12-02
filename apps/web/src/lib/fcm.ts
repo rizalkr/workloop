@@ -99,19 +99,19 @@ export async function sendFcmPushToOwner(
     deepLink?: string | null;
     data?: Record<string, string>;
   },
-): Promise<{ sent: number; deactivated: number }> {
+): Promise<{ sent: number; deactivated: number; totalDevices: number }> {
   const config = getFcmConfig();
   if (!config) {
-    return { sent: 0, deactivated: 0 };
+    return { sent: 0, deactivated: 0, totalDevices: 0 };
   }
 
   const activeTokens = await db
-    .select({ id: deviceTokens.id, token: deviceTokens.token })
+    .select({ id: deviceTokens.id, platform: deviceTokens.platform, token: deviceTokens.token })
     .from(deviceTokens)
     .where(and(eq(deviceTokens.ownerId, params.ownerId), isNull(deviceTokens.revokedAt)));
 
   if (activeTokens.length === 0) {
-    return { sent: 0, deactivated: 0 };
+    return { sent: 0, deactivated: 0, totalDevices: 0 };
   }
 
   let accessToken: string;
@@ -119,7 +119,7 @@ export async function sendFcmPushToOwner(
     accessToken = await getGoogleAccessToken(config);
   } catch (error) {
     console.error('FCM OAuth error:', error);
-    return { sent: 0, deactivated: 0 };
+    return { sent: 0, deactivated: 0, totalDevices: activeTokens.length };
   }
 
   const baseUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, '');
@@ -133,36 +133,61 @@ export async function sendFcmPushToOwner(
   await Promise.all(
     activeTokens.map(async (device) => {
       try {
+        const message: Record<string, unknown> = {
+          token: device.token,
+          notification: {
+            title: params.title,
+            body: params.body,
+          },
+          data: {
+            title: params.title,
+            body: params.body,
+            deepLink: relativeLink,
+            ...(params.data ?? {}),
+          },
+        };
+
+        if (device.platform === 'android_fcm') {
+          message.android = {
+            priority: 'HIGH',
+            notification: {
+              channel_id: 'workloop_default',
+              sound: 'default',
+            },
+          };
+        } else if (device.platform === 'ios_fcm') {
+          message.apns = {
+            headers: {
+              'apns-priority': '10',
+            },
+            payload: {
+              aps: {
+                sound: 'default',
+              },
+            },
+          };
+        } else {
+          message.webpush = {
+            headers: {
+              Urgency: 'high',
+            },
+            notification: {
+              title: params.title,
+              body: params.body,
+            },
+            fcm_options: {
+              link: absoluteLink,
+            },
+          };
+        }
+
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            message: {
-              token: device.token,
-              notification: {
-                title: params.title,
-                body: params.body,
-              },
-              data: {
-                title: params.title,
-                body: params.body,
-                deepLink: relativeLink,
-                ...(params.data ?? {}),
-              },
-              webpush: {
-                notification: {
-                  title: params.title,
-                  body: params.body,
-                },
-                fcm_options: {
-                  link: absoluteLink,
-                },
-              },
-            },
-          }),
+          body: JSON.stringify({ message }),
         });
 
         if (res.ok) {
@@ -188,5 +213,5 @@ export async function sendFcmPushToOwner(
       .catch(() => {});
   }
 
-  return { sent, deactivated: staleIds.length };
+  return { sent, deactivated: staleIds.length, totalDevices: activeTokens.length };
 }

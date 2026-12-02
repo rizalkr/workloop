@@ -245,7 +245,7 @@ export function WorkspaceProvider({
     }
 
     if ('serviceWorker' in navigator) {
-      void navigator.serviceWorker.register('/sw.js').catch(() => {});
+      void navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(() => {});
     }
   }, []);
 
