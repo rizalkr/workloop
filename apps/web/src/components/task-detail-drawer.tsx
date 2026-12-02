@@ -6,15 +6,16 @@ import {
   type TaskStatus,
 } from '@workloop/shared';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   GitCommitHorizontal,
   Link2,
   RotateCcw,
   Sparkles,
-  Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
 import { ESCAPE_PRIORITY, useEscapeLayer } from './keyboard-provider';
 import { useLocale } from './locale-provider';
@@ -30,6 +31,7 @@ import { TaskAttachmentsSection } from './task-detail/task-attachments-section';
 import { TaskRemindersSection } from './task-detail/task-reminders-section';
 import { TaskRevisionsSection } from './task-detail/task-revisions-section';
 import { TaskSharePanel } from './task-detail/task-share-panel';
+import { findActiveTaskShareLink } from './workspace/workspace-helpers';
 import { useWorkspace } from './workspace-context';
 
 export function TaskDetailDrawer() {
@@ -37,6 +39,7 @@ export function TaskDetailDrawer() {
   const {
     tasks,
     archivedTasks,
+    shareLinks,
     selectedTaskId,
     closeTask,
     getCachedTaskDetail,
@@ -44,7 +47,6 @@ export function TaskDetailDrawer() {
     updateTask,
     updateTaskStatus,
     restoreTask,
-    uploadTaskAttachment,
     openAiDrawer,
   } = useWorkspace();
 
@@ -53,8 +55,8 @@ export function TaskDetailDrawer() {
   const [loading, setLoading] = useState(false);
   const [showRoundForm, setShowRoundForm] = useState(false);
   const [showSharePanel, setShowSharePanel] = useState(false);
+  const [copiedQuickLink, setCopiedQuickLink] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
   const [dueLocal, setDueLocal] = useState('');
   const [savingDue, setSavingDue] = useState(false);
   const [restoringTask, setRestoringTask] = useState(false);
@@ -127,6 +129,7 @@ export function TaskDetailDrawer() {
     setFeedbackMsg(null);
     setShowRoundForm(false);
     setShowSharePanel(false);
+    setCopiedQuickLink(false);
 
     loadTaskDetail(selectedTaskId)
       .then((res) => {
@@ -153,8 +156,16 @@ export function TaskDetailDrawer() {
 
   if (!selectedTaskId) return null;
 
-  const latestRound = detail?.revisionRounds[0] ?? null;
   const dueInfo = detail ? formatDueShort(detail.dueAt, dateLocale) : null;
+  const activeShareLink = detail ? findActiveTaskShareLink(shareLinks, detail.id) : null;
+
+  async function handleCopyQuickLink() {
+    if (!activeShareLink?.sharePath) return;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    await navigator.clipboard.writeText(`${origin}${activeShareLink.sharePath}`);
+    setCopiedQuickLink(true);
+    setTimeout(() => setCopiedQuickLink(false), 2000);
+  }
 
   async function handleStatusChange(nextStatus: TaskStatus) {
     if (!detail || restoringTask) return;
@@ -262,23 +273,6 @@ export function TaskDetailDrawer() {
     }
   }
 
-  async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !detail) return;
-
-    setUploading(true);
-    setFeedbackMsg(null);
-    try {
-      const updated = await uploadTaskAttachment(detail.id, file, latestRound?.id ?? null);
-      if (updated) setDetail(updated);
-    } catch (err) {
-      setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpload);
-    } finally {
-      setUploading(false);
-    }
-  }
-
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-[2px]"
@@ -307,14 +301,36 @@ export function TaskDetailDrawer() {
           </div>
 
           <div className="flex items-center gap-2">
+            {detail && activeShareLink?.sharePath && (
+              <button
+                type="button"
+                onClick={() => void handleCopyQuickLink()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+              >
+                {copiedQuickLink ? (
+                  <Check className="size-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+                {copiedQuickLink ? t.common.copied : t.taskDetail.copyLink}
+              </button>
+            )}
             {detail && (
               <button
                 type="button"
                 onClick={() => setShowSharePanel((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition',
+                  showSharePanel
+                    ? 'border-indigo-500/60 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                    : 'border-[var(--wl-border)] bg-[var(--wl-bg)] text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]',
+                )}
               >
                 <Link2 className="size-3.5" />
                 {t.taskDetail.share}
+                {activeShareLink && (
+                  <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                )}
               </button>
             )}
             {detail && detail.status !== 'done' && (
@@ -472,12 +488,6 @@ export function TaskDetailDrawer() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--wl-border)] pt-2.5">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
-                    <Upload className="size-3.5" />
-                    {uploading ? t.taskDetail.uploading : t.taskDetail.attachFile}
-                    <input type="file" className="hidden" disabled={uploading} onChange={handleFileUpload} />
-                  </label>
-
                   <button
                     type="button"
                     onClick={() => setShowRoundForm((prev) => !prev)}

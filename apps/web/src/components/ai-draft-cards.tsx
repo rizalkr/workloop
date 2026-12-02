@@ -28,6 +28,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
 import { useLocale } from './locale-provider';
+import { findActiveTaskShareLink } from './workspace/workspace-helpers';
 import { useWorkspace } from './workspace-context';
 
 function toLocalDatetimeInput(iso: string | null): string {
@@ -699,7 +700,7 @@ function ReviewMessageCard({
   messageId: string | null;
 }) {
   const { t } = useLocale();
-  const { mode, createShareLink } = useWorkspace();
+  const { mode, shareLinks, createShareLink } = useWorkspace();
   const p = card.proposal;
 
   const [channel, setChannel] = useState<AiReviewChannel>(p.channel);
@@ -716,17 +717,22 @@ function ReviewMessageCard({
     setLinkBusy(true);
     setError(null);
     try {
-      const created = await createShareLink({
-        scope: 'task',
-        taskId: p.taskId,
-        label: p.versionNumber ? `Review v${p.versionNumber}` : 'Deliverable Review',
-        canCreateRequest: false,
-        canSubmitRevision: true,
-        expiresInDays: 14,
-      });
-      if (created) {
-        const origin = typeof window !== 'undefined' ? window.location.origin : '';
-        const fullUrl = `${origin}${created.sharePath}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const existing = findActiveTaskShareLink(shareLinks, p.taskId);
+      let sharePath = existing?.sharePath ?? null;
+      if (!sharePath) {
+        const created = await createShareLink({
+          scope: 'task',
+          taskId: p.taskId,
+          label: p.versionNumber ? `Review v${p.versionNumber}` : 'Deliverable Review',
+          canCreateRequest: false,
+          canSubmitRevision: true,
+          expiresInDays: null,
+        });
+        sharePath = created?.sharePath ?? null;
+      }
+      if (sharePath) {
+        const fullUrl = `${origin}${sharePath}`;
         setBody((prev) =>
           prev.includes('/r/{token}')
             ? prev.replace(/\[Gunakan tombol .*?\]/, `Link review interaktif: ${fullUrl}`)

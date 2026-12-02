@@ -19,7 +19,7 @@ export async function DELETE(
     const db = getDb();
     const [revoked] = await db
       .update(shareLinks)
-      .set({ revokedAt: new Date() })
+      .set({ revokedAt: new Date(), tokenEncrypted: null })
       .where(and(eq(shareLinks.id, id), eq(shareLinks.ownerId, ownerId)))
       .returning({ id: shareLinks.id });
 

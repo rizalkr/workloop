@@ -210,6 +210,7 @@ export const shareLinks = pgTable(
     taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
     label: text('label'),
     tokenHash: text('token_hash').notNull(),
+    tokenEncrypted: text('token_encrypted'),
     pinHash: text('pin_hash'),
     canCreateRequest: boolean('can_create_request').notNull().default(false),
     canSubmitRevision: boolean('can_submit_revision').notNull().default(true),

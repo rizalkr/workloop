@@ -187,6 +187,72 @@ export async function listTasksForOwner(
   }));
 }
 
+function mapRevisionRoundsAndAttachments(
+  roundRows: Array<typeof revisionRounds.$inferSelect>,
+  itemRows: Array<typeof revisionItems.$inferSelect>,
+  attachmentRows: Array<typeof attachments.$inferSelect>,
+): {
+  mappedAttachments: AttachmentDto[];
+  mappedRounds: RevisionRoundDto[];
+  openCount: number;
+} {
+  const mappedAttachments: AttachmentDto[] = attachmentRows.map((att) => ({
+    id: att.id,
+    taskId: att.taskId,
+    revisionRoundId: att.revisionRoundId,
+    uploadedBy: att.uploadedBy as 'owner' | 'stakeholder',
+    originalFilename: att.originalFilename,
+    mimeType: att.mimeType,
+    sizeBytes: att.sizeBytes,
+    uploadStatus: att.uploadStatus as 'pending' | 'ready' | 'deleted',
+    createdAt: att.createdAt.toISOString(),
+  }));
+
+  const attachmentsByRound = new Map<string, AttachmentDto[]>();
+  for (const att of mappedAttachments) {
+    if (!att.revisionRoundId) continue;
+    const list = attachmentsByRound.get(att.revisionRoundId) ?? [];
+    list.push(att);
+    attachmentsByRound.set(att.revisionRoundId, list);
+  }
+
+  const itemsByRound = new Map<string, RevisionItemDto[]>();
+  let openCount = 0;
+  for (const item of itemRows) {
+    if (!item.isResolved) openCount += 1;
+    const list = itemsByRound.get(item.revisionRoundId) ?? [];
+    list.push({
+      id: item.id,
+      revisionRoundId: item.revisionRoundId,
+      taskId: item.taskId,
+      content: item.content,
+      sourceNote: item.sourceNote,
+      isResolved: item.isResolved,
+      resolvedAt: item.resolvedAt?.toISOString() ?? null,
+      position: item.position,
+      createdBy: item.createdBy as 'owner' | 'stakeholder' | 'ai_draft',
+      createdAt: item.createdAt.toISOString(),
+    });
+    itemsByRound.set(item.revisionRoundId, list);
+  }
+
+  const mappedRounds: RevisionRoundDto[] = roundRows.map((round) => ({
+    id: round.id,
+    taskId: round.taskId,
+    versionNumber: round.versionNumber,
+    previewUrl: round.previewUrl,
+    summaryChangelog: round.summaryChangelog,
+    decision: round.decision as RevisionRoundDto['decision'],
+    decidedBy: (round.decidedBy as 'owner' | 'stakeholder' | null) ?? null,
+    decidedAt: round.decidedAt?.toISOString() ?? null,
+    createdAt: round.createdAt.toISOString(),
+    items: itemsByRound.get(round.id) ?? [],
+    attachments: attachmentsByRound.get(round.id) ?? [],
+  }));
+
+  return { mappedAttachments, mappedRounds, openCount };
+}
+
 export async function getTaskDetailForOwner(
   db: WorkloopDb,
   ownerId: string,
@@ -258,51 +324,11 @@ export async function getTaskDetailForOwner(
       .orderBy(asc(taskReminders.remindAt)),
   ]);
 
-  const mappedAttachments: AttachmentDto[] = attachmentRows.map((att) => ({
-    id: att.id,
-    taskId: att.taskId,
-    revisionRoundId: att.revisionRoundId,
-    uploadedBy: att.uploadedBy as 'owner' | 'stakeholder',
-    originalFilename: att.originalFilename,
-    mimeType: att.mimeType,
-    sizeBytes: att.sizeBytes,
-    uploadStatus: att.uploadStatus as 'pending' | 'ready' | 'deleted',
-    createdAt: att.createdAt.toISOString(),
-  }));
-
-  const itemsByRound = new Map<string, RevisionItemDto[]>();
-  let openCount = 0;
-  for (const item of itemRows) {
-    if (!item.isResolved) openCount += 1;
-    const list = itemsByRound.get(item.revisionRoundId) ?? [];
-    list.push({
-      id: item.id,
-      revisionRoundId: item.revisionRoundId,
-      taskId: item.taskId,
-      content: item.content,
-      sourceNote: item.sourceNote,
-      isResolved: item.isResolved,
-      resolvedAt: item.resolvedAt?.toISOString() ?? null,
-      position: item.position,
-      createdBy: item.createdBy as 'owner' | 'stakeholder' | 'ai_draft',
-      createdAt: item.createdAt.toISOString(),
-    });
-    itemsByRound.set(item.revisionRoundId, list);
-  }
-
-  const mappedRounds: RevisionRoundDto[] = roundRows.map((round) => ({
-    id: round.id,
-    taskId: round.taskId,
-    versionNumber: round.versionNumber,
-    previewUrl: round.previewUrl,
-    summaryChangelog: round.summaryChangelog,
-    decision: round.decision as RevisionRoundDto['decision'],
-    decidedBy: (round.decidedBy as 'owner' | 'stakeholder' | null) ?? null,
-    decidedAt: round.decidedAt?.toISOString() ?? null,
-    createdAt: round.createdAt.toISOString(),
-    items: itemsByRound.get(round.id) ?? [],
-    attachments: mappedAttachments.filter((att) => att.revisionRoundId === round.id),
-  }));
+  const { mappedAttachments, mappedRounds, openCount } = mapRevisionRoundsAndAttachments(
+    roundRows,
+    itemRows,
+    attachmentRows,
+  );
 
   const mappedReminders: TaskReminderDto[] = reminderRows.map((rem) => ({
     id: rem.id,
@@ -338,5 +364,85 @@ export async function getTaskDetailForOwner(
     revisionRounds: mappedRounds,
     attachments: mappedAttachments,
     reminders: mappedReminders,
+  };
+}
+
+export interface PublicReviewTaskDetail {
+  id: string;
+  projectName: string | null;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueAt: string | null;
+  currentRoundNumber: number;
+  revisionRounds: RevisionRoundDto[];
+  attachments: AttachmentDto[];
+}
+
+export async function getPublicReviewTaskDetail(
+  db: WorkloopDb,
+  ownerId: string,
+  taskId: string,
+): Promise<PublicReviewTaskDetail | null> {
+  const [taskRows, roundRows, itemRows, attachmentRows] = await Promise.all([
+    db
+      .select({
+        id: tasks.id,
+        projectName: projects.name,
+        title: tasks.title,
+        description: tasks.description,
+        status: tasks.status,
+        priority: tasks.priority,
+        dueAt: tasks.dueAt,
+        currentRoundNumber: tasks.currentRoundNumber,
+      })
+      .from(tasks)
+      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+      .limit(1),
+    db
+      .select()
+      .from(revisionRounds)
+      .where(and(eq(revisionRounds.taskId, taskId), eq(revisionRounds.ownerId, ownerId)))
+      .orderBy(desc(revisionRounds.versionNumber)),
+    db
+      .select()
+      .from(revisionItems)
+      .where(and(eq(revisionItems.taskId, taskId), eq(revisionItems.ownerId, ownerId)))
+      .orderBy(asc(revisionItems.position), asc(revisionItems.createdAt)),
+    db
+      .select()
+      .from(attachments)
+      .where(
+        and(
+          eq(attachments.taskId, taskId),
+          eq(attachments.ownerId, ownerId),
+          eq(attachments.uploadStatus, 'ready'),
+        ),
+      )
+      .orderBy(desc(attachments.createdAt)),
+  ]);
+
+  const taskRow = taskRows[0];
+  if (!taskRow) return null;
+
+  const { mappedAttachments, mappedRounds } = mapRevisionRoundsAndAttachments(
+    roundRows,
+    itemRows,
+    attachmentRows,
+  );
+
+  return {
+    id: taskRow.id,
+    projectName: taskRow.projectName,
+    title: taskRow.title,
+    description: taskRow.description,
+    status: taskRow.status as TaskStatus,
+    priority: taskRow.priority as TaskPriority,
+    dueAt: taskRow.dueAt?.toISOString() ?? null,
+    currentRoundNumber: taskRow.currentRoundNumber,
+    revisionRounds: mappedRounds,
+    attachments: mappedAttachments,
   };
 }

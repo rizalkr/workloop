@@ -1,18 +1,31 @@
 'use client';
 
-import type { TaskDetailDto } from '@workloop/shared';
+import type { AttachmentDto, TaskDetailDto } from '@workloop/shared';
 import {
   Check,
   CheckCircle2,
   ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Paperclip,
   Pencil,
   Plus,
   RotateCcw,
   Sparkles,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import {
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import { cn } from '@/lib/cn';
+import { ImagePreviewModal, type ImagePreviewModalItem } from '../image-preview-modal';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../keyboard-provider';
 import { useLocale } from '../locale-provider';
 import { formatDateTimeFull } from '../task-badges';
@@ -45,12 +58,17 @@ export function TaskRevisionsSection({
     updateRevisionItem,
     toggleRevisionItem,
     deleteRevisionItem,
+    uploadTaskAttachment,
+    deleteAttachment,
+    getAttachmentPresign,
   } = useWorkspace();
 
   const [previewUrl, setPreviewUrl] = useState('');
   const [changelog, setChangelog] = useState('');
+  const [pendingRoundFiles, setPendingRoundFiles] = useState<File[]>([]);
   const [newItemText, setNewItemText] = useState('');
   const [newItemNote, setNewItemNote] = useState('');
+  const [addingItem, setAddingItem] = useState(false);
   const [reviseRoundId, setReviseRoundId] = useState<string | null>(null);
   const [reviseItemText, setReviseItemText] = useState('');
   const [reviseItemNote, setReviseItemNote] = useState('');
@@ -58,7 +76,16 @@ export function TaskRevisionsSection({
   const [editItemContent, setEditItemContent] = useState('');
   const [editItemNote, setEditItemNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadingRoundId, setUploadingRoundId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ImagePreviewModalItem | null>(null);
+  const [openingAttachmentId, setOpeningAttachmentId] = useState<string | null>(null);
 
+  useEscapeLayer(
+    'task-revision-attachment-preview',
+    Boolean(preview),
+    ESCAPE_PRIORITY.MODAL,
+    () => setPreview(null),
+  );
   useEscapeLayer(
     'task-detail-edit-item',
     Boolean(editingItemId),
@@ -78,19 +105,111 @@ export function TaskRevisionsSection({
     (latestRound?.items.length ?? 0) > 0 &&
     latestRound!.items.every((item) => item.isResolved);
 
+  function handleSelectRoundFiles(e: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+    setPendingRoundFiles((prev) => [...prev, ...picked]);
+  }
+
+  async function handleUploadToRound(roundId: string, e: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (picked.length === 0 || uploadingRoundId !== null) return;
+
+    setUploadingRoundId(roundId);
+    onError(null);
+    try {
+      for (const file of picked) {
+        const updated = await uploadTaskAttachment(detail.id, file, roundId);
+        if (updated) onDetailChange(updated);
+      }
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t.taskDetail.errUpload);
+    } finally {
+      setUploadingRoundId(null);
+    }
+  }
+
+  async function handleOpenAttachment(att: AttachmentDto) {
+    if (openingAttachmentId) return;
+    setOpeningAttachmentId(att.id);
+    onError(null);
+    try {
+      const urls = await getAttachmentPresign(att.id);
+      if (!urls) return;
+      if (att.mimeType.toLowerCase().startsWith('image/')) {
+        setPreview({
+          url: urls.downloadUrl,
+          downloadUrl: urls.fileDownloadUrl,
+          filename: att.originalFilename,
+          sizeBytes: att.sizeBytes,
+        });
+      } else {
+        window.open(urls.downloadUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t.taskDetail.errOpenAttachment);
+    } finally {
+      setOpeningAttachmentId(null);
+    }
+  }
+
+  async function handleDeleteAttachment(attachmentId: string) {
+    const prevDetail = detail;
+    onError(null);
+    onDetailChange({
+      ...prevDetail,
+      attachments: prevDetail.attachments.filter((att) => att.id !== attachmentId),
+      revisionRounds: prevDetail.revisionRounds.map((round) => ({
+        ...round,
+        attachments: round.attachments.filter((att) => att.id !== attachmentId),
+      })),
+    });
+    try {
+      const updated = await deleteAttachment(prevDetail.id, attachmentId);
+      if (updated) onDetailChange(updated);
+    } catch (err) {
+      onDetailChange(prevDetail);
+      onError(err instanceof Error ? err.message : t.taskDetail.errOpenAttachment);
+    }
+  }
+
   async function handleRoundSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     onError(null);
 
     try {
-      const updated = await submitRevisionRound(detail.id, {
+      let latestDetail = await submitRevisionRound(detail.id, {
         previewUrl: previewUrl.trim() || null,
         summaryChangelog: changelog.trim() || null,
       });
-      if (updated) onDetailChange(updated);
+      if (latestDetail) onDetailChange(latestDetail);
+
+      const newRoundId = latestDetail?.revisionRounds[0]?.id ?? null;
+      if (pendingRoundFiles.length > 0 && newRoundId) {
+        for (let idx = 0; idx < pendingRoundFiles.length; idx++) {
+          const file = pendingRoundFiles[idx];
+          try {
+            const afterUpload = await uploadTaskAttachment(detail.id, file, newRoundId);
+            if (afterUpload) {
+              latestDetail = afterUpload;
+              onDetailChange(afterUpload);
+            }
+          } catch (uploadErr) {
+            setPendingRoundFiles(pendingRoundFiles.slice(idx));
+            setPreviewUrl('');
+            setChangelog('');
+            onError(uploadErr instanceof Error ? uploadErr.message : t.taskDetail.errUpload);
+            return;
+          }
+        }
+      }
+
       setPreviewUrl('');
       setChangelog('');
+      setPendingRoundFiles([]);
       onSetShowRoundForm(false);
     } catch (err) {
       onError(err instanceof Error ? err.message : t.taskDetail.errSubmitRound);
@@ -145,17 +264,24 @@ export function TaskRevisionsSection({
 
   async function handleAddChecklistItem(e: FormEvent) {
     e.preventDefault();
-    if (!latestRound || !newItemText.trim()) return;
+    if (!newItemText.trim() || addingItem) return;
     const text = newItemText.trim();
     const note = newItemNote.trim() || null;
+    setAddingItem(true);
     onError(null);
     try {
-      const updated = await addRevisionItem(detail.id, latestRound.id, text, note);
+      const updated = latestRound
+        ? await addRevisionItem(detail.id, latestRound.id, text, note)
+        : await submitRevisionRound(detail.id, {
+            items: [{ content: text, sourceNote: note }],
+          });
       if (updated) onDetailChange(updated);
       setNewItemText('');
       setNewItemNote('');
     } catch (err) {
       onError(err instanceof Error ? err.message : t.taskDetail.errAddChecklist);
+    } finally {
+      setAddingItem(false);
     }
   }
 
@@ -311,13 +437,18 @@ export function TaskRevisionsSection({
           <p className="text-xs font-semibold text-[var(--wl-text)]">
             {t.taskDetail.submitRoundTitle(detail.currentRoundNumber + 1)}
           </p>
-          <input
-            type="url"
-            value={previewUrl}
-            onChange={(e) => setPreviewUrl(e.target.value)}
-            placeholder={t.taskDetail.previewUrlPlaceholder}
-            className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
-          />
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[var(--wl-muted)]">
+              {t.taskDetail.previewUrlOptionalLabel}
+            </label>
+            <input
+              type="url"
+              value={previewUrl}
+              onChange={(e) => setPreviewUrl(e.target.value)}
+              placeholder={t.taskDetail.previewUrlPlaceholder}
+              className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+            />
+          </div>
           <textarea
             rows={2}
             value={changelog}
@@ -325,10 +456,54 @@ export function TaskRevisionsSection({
             placeholder={t.taskDetail.changelogPlaceholder}
             className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-3 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
           />
+          <div className="space-y-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]">
+              <Upload className="size-3.5" />
+              {t.taskDetail.attachRoundFiles}
+              <input
+                type="file"
+                multiple
+                className="hidden"
+                disabled={busy}
+                onChange={handleSelectRoundFiles}
+              />
+            </label>
+            {pendingRoundFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {pendingRoundFiles.map((file, fileIdx) => (
+                  <span
+                    key={`${file.name}-${file.size}-${fileIdx}`}
+                    className="inline-flex items-center gap-1.5 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2 py-0.5 text-[11px] text-[var(--wl-text)]"
+                  >
+                    <Paperclip className="size-3 text-indigo-500" />
+                    <span className="max-w-[180px] truncate">{file.name}</span>
+                    <span className="mono-num text-[10px] text-[var(--wl-muted)]">
+                      {Math.max(1, Math.round(file.size / 1024))} KB
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setPendingRoundFiles((prev) => prev.filter((_, idx) => idx !== fileIdx))
+                      }
+                      aria-label={`${t.common.delete} ${file.name}`}
+                      className="text-[var(--wl-muted)] hover:text-red-500"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => onSetShowRoundForm(false)}
+              disabled={busy}
+              onClick={() => {
+                setPendingRoundFiles([]);
+                onSetShowRoundForm(false);
+              }}
               className="rounded-md border border-[var(--wl-border)] px-3 py-1.5 text-xs text-[var(--wl-muted)]"
             >
               {t.common.cancel}
@@ -336,9 +511,9 @@ export function TaskRevisionsSection({
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+              className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
             >
-              {t.taskDetail.saveRound(detail.currentRoundNumber + 1)}
+              {busy ? t.common.saving : t.taskDetail.saveRound(detail.currentRoundNumber + 1)}
             </button>
           </div>
         </form>
@@ -350,11 +525,43 @@ export function TaskRevisionsSection({
         </h3>
 
         {detail.revisionRounds.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
-            {!detailLoaded && loading
-              ? t.taskDetail.loadingDetails
-              : t.taskDetail.noRevisionRounds}
-          </p>
+          !detailLoaded && loading ? (
+            <p className="rounded-lg border border-dashed border-[var(--wl-border)] p-4 text-xs text-[var(--wl-muted)]">
+              {t.taskDetail.loadingDetails}
+            </p>
+          ) : (
+            <div className="space-y-3 rounded-lg border border-dashed border-[var(--wl-border)] bg-[var(--wl-bg)] p-3.5">
+              <p className="text-xs text-[var(--wl-muted)]">
+                {t.taskDetail.noRevisionRoundsQuickHint}
+              </p>
+              <form onSubmit={handleAddChecklistItem} className="space-y-2">
+                <input
+                  type="text"
+                  value={newItemText}
+                  onChange={(e) => setNewItemText(e.target.value)}
+                  placeholder={t.taskDetail.newItemPlaceholder}
+                  className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                />
+                <textarea
+                  rows={2}
+                  value={newItemNote}
+                  onChange={(e) => setNewItemNote(e.target.value)}
+                  placeholder={t.taskDetail.newItemNotePlaceholder}
+                  className="w-full resize-y rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={!newItemText.trim() || addingItem}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-50"
+                  >
+                    <Plus className="size-3" />
+                    {addingItem ? t.common.saving : t.common.add}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )
         ) : (
           <div className="space-y-3">
             {detail.revisionRounds.map((round, idx) => (
@@ -382,21 +589,104 @@ export function TaskRevisionsSection({
                       </span>
                     )}
                   </div>
-                  {round.previewUrl && (
-                    <a
-                      href={round.previewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                  <div className="flex items-center gap-2">
+                    <label
+                      title={t.taskDetail.attachToRoundTitle(round.versionNumber)}
+                      aria-label={t.taskDetail.attachToRoundTitle(round.versionNumber)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2 py-1 text-[11px] font-medium text-[var(--wl-text)] transition hover:bg-[var(--wl-elevated)]',
+                        uploadingRoundId !== null
+                          ? 'pointer-events-none opacity-60'
+                          : 'cursor-pointer',
+                      )}
                     >
-                      {t.taskDetail.preview}
-                      <ExternalLink className="size-3" />
-                    </a>
-                  )}
+                      {uploadingRoundId === round.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <Upload className="size-3" />
+                      )}
+                      {uploadingRoundId === round.id
+                        ? t.taskDetail.uploading
+                        : t.taskDetail.attachToRound}
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        disabled={uploadingRoundId !== null}
+                        onChange={(e) => void handleUploadToRound(round.id, e)}
+                      />
+                    </label>
+                    {round.previewUrl && (
+                      <a
+                        href={round.previewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        {t.taskDetail.preview}
+                        <ExternalLink className="size-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
 
                 {round.summaryChangelog && (
                   <p className="mt-2 text-xs text-[var(--wl-text)]">{round.summaryChangelog}</p>
+                )}
+
+                {round.attachments.length > 0 && (
+                  <div className="mt-3 space-y-1.5 border-t border-[var(--wl-border)] pt-2.5">
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--wl-muted)]">
+                      <Paperclip className="size-3" />
+                      {t.taskDetail.roundAttachmentsCount(round.attachments.length)}
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {round.attachments.map((att) => {
+                        const isImage = att.mimeType.toLowerCase().startsWith('image/');
+                        const isOpening = openingAttachmentId === att.id;
+                        return (
+                          <div
+                            key={att.id}
+                            className="flex items-center justify-between rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs hover:border-indigo-500/50"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenAttachment(att)}
+                              disabled={Boolean(openingAttachmentId)}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[var(--wl-text)]"
+                            >
+                              {isOpening ? (
+                                <Loader2 className="size-3.5 shrink-0 animate-spin text-indigo-500" />
+                              ) : isImage ? (
+                                <ImageIcon className="size-3.5 shrink-0 text-indigo-500" />
+                              ) : (
+                                <FileText className="size-3.5 shrink-0 text-indigo-500" />
+                              )}
+                              <span className="truncate">{att.originalFilename}</span>
+                            </button>
+                            <div className="ml-2 flex shrink-0 items-center gap-1.5">
+                              {att.uploadedBy === 'stakeholder' && (
+                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                                  {t.taskDetail.uploaderReviewer}
+                                </span>
+                              )}
+                              <span className="mono-num text-[10px] text-[var(--wl-muted)]">
+                                {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteAttachment(att.id)}
+                                aria-label={`${t.common.delete} ${att.originalFilename}`}
+                                className="text-[var(--wl-muted)] hover:text-red-500"
+                              >
+                                <Trash2 className="size-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
 
                 {idx === 0 && (
@@ -598,11 +888,11 @@ export function TaskRevisionsSection({
                     <div className="flex justify-end">
                       <button
                         type="submit"
-                        disabled={!newItemText.trim()}
+                        disabled={!newItemText.trim() || addingItem}
                         className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-50"
                       >
                         <Plus className="size-3" />
-                        {t.common.add}
+                        {addingItem ? t.common.saving : t.common.add}
                       </button>
                     </div>
                   </form>
@@ -612,6 +902,14 @@ export function TaskRevisionsSection({
           </div>
         )}
       </section>
+
+      <ImagePreviewModal
+        item={preview}
+        closeAriaLabel={t.publicShare.closeLightboxAria}
+        downloadLabel={t.common.download}
+        loadErrorLabel={t.common.imageLoadFailed}
+        onClose={() => setPreview(null)}
+      />
     </>
   );
 }

@@ -1,6 +1,14 @@
 import 'server-only';
 
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto';
 import type { ShareLinkScope } from '@workloop/shared';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
@@ -249,6 +257,74 @@ export function generateShareToken(): { plaintext: string; tokenHash: string } {
     plaintext,
     tokenHash: hashSecret(plaintext),
   };
+}
+
+const TOKEN_CIPHER_PREFIX = 'v1';
+
+function resolveShareTokenEncryptionKey(): Buffer | null {
+  const candidates = [
+    process.env.SHARE_TOKEN_ENCRYPTION_KEY?.trim(),
+    process.env.AI_SETTINGS_ENCRYPTION_KEY?.trim(),
+    process.env.SHARE_COOKIE_SECRET?.trim(),
+  ];
+  const raw = candidates.find((value) => Boolean(value && value.length >= 16));
+  if (!raw) return null;
+  return createHash('sha256')
+    .update('workloop:share-token:v1:')
+    .update(raw, 'utf8')
+    .digest();
+}
+
+export function encryptShareToken(plaintext: string): string | null {
+  const key = resolveShareTokenEncryptionKey();
+  if (!key) return null;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${TOKEN_CIPHER_PREFIX}:${iv.toString('base64')}:${authTag.toString('base64')}:${ciphertext.toString('base64')}`;
+}
+
+export function decryptShareToken(payload: string | null | undefined): string | null {
+  if (!payload) return null;
+  const key = resolveShareTokenEncryptionKey();
+  if (!key) return null;
+
+  const parts = payload.split(':');
+  if (parts.length !== 4 || parts[0] !== TOKEN_CIPHER_PREFIX) {
+    return null;
+  }
+
+  try {
+    const [, ivB64, tagB64, dataB64] = parts;
+    const iv = Buffer.from(ivB64, 'base64');
+    const authTag = Buffer.from(tagB64, 'base64');
+    const ciphertext = Buffer.from(dataB64, 'base64');
+    if (iv.length !== 12 || authTag.length !== 16) {
+      return null;
+    }
+
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+export function buildSharePath(scope: ShareLinkScope, plaintextToken: string): string {
+  return scope === 'project' ? `/p/${plaintextToken}` : `/r/${plaintextToken}`;
+}
+
+export function resolveSharePathFromEncrypted(
+  scope: ShareLinkScope,
+  tokenEncrypted: string | null | undefined,
+  isRevoked: boolean,
+): string | null {
+  if (isRevoked || !tokenEncrypted) return null;
+  const plaintext = decryptShareToken(tokenEncrypted);
+  if (!plaintext) return null;
+  return buildSharePath(scope, plaintext);
 }
 
 export function hashPin(pin: string): string {

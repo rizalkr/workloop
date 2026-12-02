@@ -748,6 +748,7 @@ function buildSchemas(): Record<string, JsonSchema> {
         taskId: uuidField(true),
         taskTitle: nullable({ type: 'string' }),
         label: nullable({ type: 'string' }),
+        sharePath: nullable({ type: 'string' }),
         hasPin: { type: 'boolean' },
         canCreateRequest: { type: 'boolean' },
         canSubmitRevision: { type: 'boolean' },

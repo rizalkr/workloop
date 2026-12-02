@@ -193,3 +193,19 @@ export function countOpenRevisionItems(rounds: RevisionRoundDto[]): number {
     0,
   );
 }
+
+export function findActiveTaskShareLink(
+  shareLinks: ShareLinkDto[],
+  taskId: string,
+): ShareLinkDto | null {
+  const now = Date.now();
+  return (
+    shareLinks.find(
+      (link) =>
+        link.scope === 'task' &&
+        link.taskId === taskId &&
+        !link.revokedAt &&
+        (!link.expiresAt || new Date(link.expiresAt).getTime() > now),
+    ) ?? null
+  );
+}

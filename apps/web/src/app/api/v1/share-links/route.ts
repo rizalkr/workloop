@@ -1,11 +1,18 @@
 import { createShareLinkSchema, type ShareLinkDto, type ShareLinkScope } from '@workloop/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
 import { getDb, isDatabaseConfigured } from '@/db';
 import { projects, shareLinks, tasks } from '@/db/schema';
 import { created, fail, fromZodError, ok } from '@/lib/api-response';
 import { authErrorResponse, requireInteractiveUser } from '@/lib/auth';
-import { generateShareToken, hashPin, isShareCookieSecretConfigured } from '@/lib/share-links';
+import {
+  buildSharePath,
+  encryptShareToken,
+  generateShareToken,
+  hashPin,
+  isShareCookieSecretConfigured,
+  resolveSharePathFromEncrypted,
+} from '@/lib/share-links';
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,6 +39,7 @@ export async function GET(request: NextRequest) {
         taskId: shareLinks.taskId,
         taskTitle: tasks.title,
         label: shareLinks.label,
+        tokenEncrypted: shareLinks.tokenEncrypted,
         pinHash: shareLinks.pinHash,
         canCreateRequest: shareLinks.canCreateRequest,
         canSubmitRevision: shareLinks.canSubmitRevision,
@@ -54,6 +62,11 @@ export async function GET(request: NextRequest) {
       taskId: row.taskId,
       taskTitle: row.taskTitle,
       label: row.label,
+      sharePath: resolveSharePathFromEncrypted(
+        row.scope as ShareLinkScope,
+        row.tokenEncrypted,
+        Boolean(row.revokedAt),
+      ),
       hasPin: Boolean(row.pinHash),
       canCreateRequest: row.canCreateRequest,
       canSubmitRevision: row.canSubmitRevision,
@@ -120,27 +133,47 @@ export async function POST(request: NextRequest) {
     }
 
     const { plaintext, tokenHash } = generateShareToken();
+    const tokenEncrypted = encryptShareToken(plaintext);
     const pinHash = input.pin ? hashPin(input.pin) : null;
     const expiresAt = input.expiresInDays
       ? new Date(Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000)
       : null;
 
-    const [inserted] = await db
-      .insert(shareLinks)
-      .values({
-        ownerId,
-        scope: input.scope,
-        projectId: input.scope === 'project' ? input.projectId! : null,
-        taskId: input.scope === 'task' ? input.taskId! : null,
-        label: input.label ?? null,
-        tokenHash,
-        pinHash,
-        canCreateRequest: input.scope === 'project' ? input.canCreateRequest : false,
-        canSubmitRevision: input.scope === 'task' ? input.canSubmitRevision : false,
-        expiresAt,
-      })
-      .returning();
+    const inserted = await db.transaction(async (tx) => {
+      if (input.scope === 'task' && input.taskId) {
+        await tx
+          .update(shareLinks)
+          .set({ revokedAt: new Date(), tokenEncrypted: null })
+          .where(
+            and(
+              eq(shareLinks.ownerId, ownerId),
+              eq(shareLinks.scope, 'task'),
+              eq(shareLinks.taskId, input.taskId),
+              isNull(shareLinks.revokedAt),
+            ),
+          );
+      }
 
+      const [row] = await tx
+        .insert(shareLinks)
+        .values({
+          ownerId,
+          scope: input.scope,
+          projectId: input.scope === 'project' ? input.projectId! : null,
+          taskId: input.scope === 'task' ? input.taskId! : null,
+          label: input.label ?? null,
+          tokenHash,
+          tokenEncrypted,
+          pinHash,
+          canCreateRequest: input.scope === 'project' ? input.canCreateRequest : false,
+          canSubmitRevision: input.scope === 'task' ? input.canSubmitRevision : false,
+          expiresAt,
+        })
+        .returning();
+      return row;
+    });
+
+    const sharePath = buildSharePath(input.scope, plaintext);
     const dto: ShareLinkDto = {
       id: inserted.id,
       scope: inserted.scope as ShareLinkScope,
@@ -149,6 +182,7 @@ export async function POST(request: NextRequest) {
       taskId: inserted.taskId,
       taskTitle,
       label: inserted.label,
+      sharePath,
       hasPin: Boolean(inserted.pinHash),
       canCreateRequest: inserted.canCreateRequest,
       canSubmitRevision: inserted.canSubmitRevision,
@@ -157,8 +191,6 @@ export async function POST(request: NextRequest) {
       lastAccessedAt: inserted.lastAccessedAt?.toISOString() ?? null,
       createdAt: inserted.createdAt.toISOString(),
     };
-
-    const sharePath = input.scope === 'project' ? `/p/${plaintext}` : `/r/${plaintext}`;
 
     return created({
       shareLink: dto,

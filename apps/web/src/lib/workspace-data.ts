@@ -41,6 +41,7 @@ import { extractDisplayNameFromMetadata } from './account';
 import { getLocalDevUser, isLocalDevAuthEnabled } from './auth';
 import { isFcmServerConfigured } from './fcm';
 import { getConfiguredEmailProvider, type EmailProvider } from './mailer';
+import { resolveSharePathFromEncrypted } from './share-links';
 import { isSupabaseAdminConfigured } from './supabase/env';
 import { createServerSupabaseClient, isSupabaseServerConfigured } from './supabase/server';
 import { ensureDefaultTags, getTaskDetailForOwner, listTasksForOwner } from './task-queries';
@@ -292,6 +293,11 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
       taskId: link.taskId,
       taskTitle,
       label: link.label,
+      sharePath: resolveSharePathFromEncrypted(
+        link.scope as ShareLinkScope,
+        link.tokenEncrypted,
+        Boolean(link.revokedAt),
+      ),
       hasPin: Boolean(link.pinHash),
       canCreateRequest: link.canCreateRequest,
       canSubmitRevision: link.canSubmitRevision,

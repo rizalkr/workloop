@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'workloop-shell-v2';
+const SHELL_CACHE = 'workloop-shell-v3';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.json',
@@ -49,11 +49,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const isLocalhost =
+    url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+
   const isCacheableStatic =
     url.pathname === '/offline.html' ||
     url.pathname === '/manifest.json' ||
     url.pathname.startsWith('/icons/') ||
-    url.pathname.startsWith('/_next/static/');
+    (!isLocalhost && url.pathname.startsWith('/_next/static/'));
 
   if (!isCacheableStatic) return;
 
@@ -61,7 +64,14 @@ self.addEventListener('fetch', (event) => {
     caches.match(request).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
-        if (response && response.ok && response.type === 'basic' && !response.redirected) {
+        const cacheControl = response.headers.get('cache-control') || '';
+        if (
+          response &&
+          response.ok &&
+          response.type === 'basic' &&
+          !response.redirected &&
+          !cacheControl.includes('no-store')
+        ) {
           const clone = response.clone();
           caches.open(SHELL_CACHE).then((cache) => cache.put(request, clone)).catch(() => {});
         }

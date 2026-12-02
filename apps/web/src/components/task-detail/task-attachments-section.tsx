@@ -1,8 +1,9 @@
 'use client';
 
 import type { AttachmentDto, TaskDetailDto } from '@workloop/shared';
-import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2 } from 'lucide-react';
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from 'lucide-react';
+import { useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react';
+import { cn } from '@/lib/cn';
 import { ImagePreviewModal, type ImagePreviewModalItem } from '../image-preview-modal';
 import { ESCAPE_PRIORITY, useEscapeLayer } from '../keyboard-provider';
 import { useLocale } from '../locale-provider';
@@ -21,9 +22,10 @@ export function TaskAttachmentsSection({
   onError,
 }: TaskAttachmentsSectionProps) {
   const { t, dateLocale } = useLocale();
-  const { deleteAttachment, getAttachmentPresign } = useWorkspace();
+  const { uploadTaskAttachment, deleteAttachment, getAttachmentPresign } = useWorkspace();
   const [preview, setPreview] = useState<ImagePreviewModalItem | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [uploadingGeneral, setUploadingGeneral] = useState(false);
 
   useEscapeLayer(
     'task-attachment-image-preview',
@@ -32,7 +34,28 @@ export function TaskAttachmentsSection({
     () => setPreview(null),
   );
 
-  if (detail.attachments.length === 0) return null;
+  const roundVersionById = new Map(
+    detail.revisionRounds.map((round) => [round.id, round.versionNumber]),
+  );
+
+  async function handleGeneralFileUpload(e: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (picked.length === 0 || uploadingGeneral) return;
+
+    setUploadingGeneral(true);
+    onError(null);
+    try {
+      for (const file of picked) {
+        const updated = await uploadTaskAttachment(detail.id, file, null);
+        if (updated) onDetailChange(updated);
+      }
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t.taskDetail.errUpload);
+    } finally {
+      setUploadingGeneral(false);
+    }
+  }
 
   async function handleOpenAttachment(att: AttachmentDto) {
     if (openingId) return;
@@ -80,14 +103,40 @@ export function TaskAttachmentsSection({
 
   return (
     <section className="space-y-2">
-      <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
-        <Paperclip className="size-3.5" />
-        {t.taskDetail.attachmentsHeading(detail.attachments.length)}
-      </h3>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {detail.attachments.map((att) => {
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
+          <Paperclip className="size-3.5" />
+          {t.taskDetail.allAttachmentsHeading(detail.attachments.length)}
+        </h3>
+        <label
+          className={cn(
+            'inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-1 text-[11px] font-medium text-[var(--wl-text)] transition hover:bg-[var(--wl-elevated)]',
+            uploadingGeneral ? 'pointer-events-none opacity-60' : 'cursor-pointer',
+          )}
+        >
+          {uploadingGeneral ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : (
+            <Upload className="size-3" />
+          )}
+          {uploadingGeneral ? t.taskDetail.uploading : t.taskDetail.attachGeneralFile}
+          <input
+            type="file"
+            multiple
+            className="hidden"
+            disabled={uploadingGeneral}
+            onChange={(e) => void handleGeneralFileUpload(e)}
+          />
+        </label>
+      </div>
+      {detail.attachments.length > 0 && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {detail.attachments.map((att) => {
           const isImage = att.mimeType.toLowerCase().startsWith('image/');
           const isOpening = openingId === att.id;
+          const roundVersion = att.revisionRoundId
+            ? roundVersionById.get(att.revisionRoundId)
+            : undefined;
           return (
             <div
               key={att.id}
@@ -108,7 +157,15 @@ export function TaskAttachmentsSection({
                 )}
                 <span className="truncate">{att.originalFilename}</span>
               </button>
-              <div className="ml-2 flex shrink-0 items-center gap-2">
+              <div className="ml-2 flex shrink-0 items-center gap-1.5">
+                <span className="mono-num rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]">
+                  {roundVersion ? `v${roundVersion}` : t.taskDetail.generalAttachmentBadge}
+                </span>
+                {att.uploadedBy === 'stakeholder' && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                    {t.taskDetail.uploaderReviewer}
+                  </span>
+                )}
                 <span className="mono-num text-[10px] text-[var(--wl-muted)]">
                   {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
                 </span>
@@ -132,7 +189,8 @@ export function TaskAttachmentsSection({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       <ImagePreviewModal
         item={preview}

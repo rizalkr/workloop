@@ -124,10 +124,10 @@ test.describe('Today, Board & Versioned Revision Flows', () => {
     const drawer = page.getByRole('dialog', { name: 'Task details' });
     await expect(drawer).toBeVisible();
 
-    // Submit v1
-    await drawer.getByRole('button', { name: 'Submit v1' }).click();
+    // Create v1
+    await drawer.getByRole('button', { name: 'Create v1' }).click();
     await drawer
-      .getByPlaceholder('Preview / Dashboard URL (https://...)')
+      .getByPlaceholder('https://... (optional if attaching images/files)')
       .fill('https://staging.example.com/e2e-v1');
     await drawer
       .getByPlaceholder('Summary changelog for this deliverable...')
@@ -148,11 +148,11 @@ test.describe('Today, Board & Versioned Revision Flows', () => {
     const itemCheckbox = drawer.getByLabel('Fix mobile hero alignment');
     await expect(itemCheckbox).not.toBeChecked();
 
-    // Check off checklist item -> banner offers Submit v2
+    // Check off checklist item -> banner offers Create v2
     await itemCheckbox.check();
     await expect(itemCheckbox).toBeChecked();
     await expect(
-      drawer.getByText('All checklist items in v1 are resolved. Ready to submit v2?'),
+      drawer.getByText('All checklist items in v1 are resolved. Ready to create v2?'),
     ).toBeVisible();
 
     // Upload attachment via mock R2 (skip only in Preview mode when R2 is disabled)
@@ -160,7 +160,7 @@ test.describe('Today, Board & Versioned Revision Flows', () => {
       const confirmPromise = page.waitForResponse(
         (res) => res.url().includes('/api/v1/attachments/') && res.url().endsWith('/confirm'),
       );
-      await drawer.locator('input[type="file"]').setInputFiles({
+      await drawer.locator('input[type="file"]').first().setInputFiles({
         name: 'e2e-spec-proof.csv',
         mimeType: 'text/csv',
         buffer: Buffer.from('item,status\nmobile-hero,verified\n', 'utf8'),
@@ -170,8 +170,8 @@ test.describe('Today, Board & Versioned Revision Flows', () => {
       await expect(drawer.getByText('e2e-spec-proof.csv')).toBeVisible();
     }
 
-    // Submit v2 and Approve & Done
-    await drawer.getByRole('button', { name: 'Submit v2' }).first().click();
+    // Create v2 and Approve & Done
+    await drawer.getByRole('button', { name: 'Create v2' }).first().click();
     await drawer
       .getByPlaceholder('Summary changelog for this deliverable...')
       .fill('Fixed mobile hero alignment');

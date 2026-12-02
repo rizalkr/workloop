@@ -7,10 +7,10 @@ import { fail, fromZodError, ok } from '@/lib/api-response';
 import { dispatchNotification } from '@/lib/notifications';
 import { isR2Configured } from '@/lib/r2';
 import { resolveShareLink } from '@/lib/share-links';
-import { getTaskDetailForOwner } from '@/lib/task-queries';
+import { getPublicReviewTaskDetail, type PublicReviewTaskDetail } from '@/lib/task-queries';
 
 function toPublicReviewPayload(
-  detail: NonNullable<Awaited<ReturnType<typeof getTaskDetailForOwner>>>,
+  detail: PublicReviewTaskDetail,
   canSubmitRevision: boolean,
   label: string | null,
 ) {
@@ -19,18 +19,7 @@ function toPublicReviewPayload(
     label,
     canSubmitRevision,
     r2Enabled: isR2Configured(),
-    task: {
-      id: detail.id,
-      projectName: detail.projectName,
-      title: detail.title,
-      description: detail.description,
-      status: detail.status,
-      priority: detail.priority,
-      dueAt: detail.dueAt,
-      currentRoundNumber: detail.currentRoundNumber,
-      revisionRounds: detail.revisionRounds,
-      attachments: detail.attachments,
-    },
+    task: detail,
   };
 }
 
@@ -58,7 +47,7 @@ export async function GET(
   }
 
   const { link } = resolved;
-  const detail = await getTaskDetailForOwner(db, link.ownerId, link.taskId!);
+  const detail = await getPublicReviewTaskDetail(db, link.ownerId, link.taskId!);
   if (!detail) {
     return fail('NOT_FOUND', 'Task not found', 404);
   }
@@ -99,7 +88,11 @@ export async function POST(
 
   const outcome = await db.transaction(async (tx) => {
     const [task] = await tx
-      .select({ id: tasks.id, title: tasks.title })
+      .select({
+        id: tasks.id,
+        title: tasks.title,
+        currentRoundNumber: tasks.currentRoundNumber,
+      })
       .from(tasks)
       .where(and(eq(tasks.id, link.taskId!), eq(tasks.ownerId, link.ownerId)))
       .limit(1);
@@ -113,18 +106,37 @@ export async function POST(
       .orderBy(desc(revisionRounds.versionNumber))
       .limit(1);
 
-    if (!latestRound) return { error: 'NO_DELIVERABLE' as const };
-
     const isApprove = parsed.data.action === 'approve';
-    await tx
-      .update(revisionRounds)
-      .set({
-        decision: isApprove ? 'approved' : 'revision_requested',
-        decidedBy: 'stakeholder',
-        decidedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(revisionRounds.id, latestRound.id));
+    const decisionValue = isApprove ? 'approved' : 'revision_requested';
+
+    let targetRound = latestRound;
+    if (targetRound) {
+      await tx
+        .update(revisionRounds)
+        .set({
+          decision: decisionValue,
+          decidedBy: 'stakeholder',
+          decidedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(revisionRounds.id, targetRound.id));
+    } else {
+      const [createdRound] = await tx
+        .insert(revisionRounds)
+        .values({
+          ownerId: link.ownerId,
+          taskId: task.id,
+          versionNumber: 1,
+          previewUrl: null,
+          summaryChangelog: null,
+          decision: decisionValue,
+          decidedBy: 'stakeholder',
+          decidedAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      targetRound = createdRound;
+    }
 
     if (!isApprove && parsed.data.items && parsed.data.items.length > 0) {
       const reviewerNote = parsed.data.reviewerName?.trim()
@@ -133,7 +145,7 @@ export async function POST(
       await tx.insert(revisionItems).values(
         parsed.data.items.map((item, idx) => ({
           ownerId: link.ownerId,
-          revisionRoundId: latestRound.id,
+          revisionRoundId: targetRound.id,
           taskId: task.id,
           content: item.content,
           sourceNote: item.sourceNote ?? reviewerNote,
@@ -147,6 +159,7 @@ export async function POST(
       .update(tasks)
       .set({
         status: isApprove ? 'approved' : 'revision_needed',
+        currentRoundNumber: Math.max(task.currentRoundNumber, targetRound.versionNumber),
         completedAt: null,
         updatedAt: now,
       })
@@ -155,17 +168,14 @@ export async function POST(
     return {
       error: null,
       taskTitle: task.title,
-      versionNumber: latestRound.versionNumber,
-      roundId: latestRound.id,
+      versionNumber: targetRound.versionNumber,
+      roundId: targetRound.id,
       isApprove,
     };
   });
 
   if (outcome.error === 'TASK_NOT_FOUND') {
     return fail('NOT_FOUND', 'Task not found', 404);
-  }
-  if (outcome.error === 'NO_DELIVERABLE') {
-    return fail('NO_DELIVERABLE', 'No deliverable round has been submitted for review yet', 400);
   }
 
   const reviewerLabel = parsed.data.reviewerName?.trim() || 'Reviewer';
@@ -183,6 +193,6 @@ export async function POST(
     sendEmail: true,
   });
 
-  const detail = await getTaskDetailForOwner(db, link.ownerId, link.taskId!);
+  const detail = await getPublicReviewTaskDetail(db, link.ownerId, link.taskId!);
   return ok(toPublicReviewPayload(detail!, link.canSubmitRevision, link.label));
 }

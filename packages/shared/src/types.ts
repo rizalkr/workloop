@@ -168,6 +168,7 @@ export interface ShareLinkDto {
   taskId: string | null;
   taskTitle?: string | null;
   label: string | null;
+  sharePath?: string | null;
   hasPin: boolean;
   canCreateRequest: boolean;
   canSubmitRevision: boolean;

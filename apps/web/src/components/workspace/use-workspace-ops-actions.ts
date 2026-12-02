@@ -229,10 +229,24 @@ export function useWorkspaceOpsActions({
 
   const createShareLink = useCallback(
     async (input: CreateShareLinkInput) => {
+      const nowIso = new Date().toISOString();
+      const applyShareLinkState = (prev: ShareLinkDto[], nextLink: ShareLinkDto) => {
+        const cleaned =
+          nextLink.scope === 'task' && nextLink.taskId
+            ? prev.map((link) =>
+                link.scope === 'task' && link.taskId === nextLink.taskId && !link.revokedAt
+                  ? { ...link, revokedAt: nowIso, sharePath: null }
+                  : link,
+              )
+            : prev;
+        return [nextLink, ...cleaned];
+      };
+
       if (mode === 'preview') {
         const token = `preview_${Math.random().toString(36).slice(2, 14)}`;
         const project = projects.find((p) => p.id === input.projectId) ?? null;
         const task = tasks.find((t) => t.id === input.taskId) ?? null;
+        const sharePath = input.scope === 'project' ? `/p/${token}` : `/r/${token}`;
         const created: ShareLinkDto = {
           id: crypto.randomUUID(),
           scope: input.scope,
@@ -241,6 +255,7 @@ export function useWorkspaceOpsActions({
           taskId: input.taskId ?? null,
           taskTitle: task?.title ?? null,
           label: input.label ?? null,
+          sharePath,
           hasPin: Boolean(input.pin),
           canCreateRequest: input.canCreateRequest ?? false,
           canSubmitRevision: input.canSubmitRevision ?? true,
@@ -249,13 +264,13 @@ export function useWorkspaceOpsActions({
             : null,
           revokedAt: null,
           lastAccessedAt: null,
-          createdAt: new Date().toISOString(),
+          createdAt: nowIso,
         };
-        setShareLinks((prev) => [created, ...prev]);
+        setShareLinks((prev) => applyShareLinkState(prev, created));
         return {
           shareLink: created,
           plaintextToken: token,
-          sharePath: input.scope === 'project' ? `/p/${token}` : `/r/${token}`,
+          sharePath,
         };
       }
 
@@ -267,8 +282,15 @@ export function useWorkspaceOpsActions({
         method: 'POST',
         body: input,
       });
-      setShareLinks((prev) => [data.shareLink, ...prev]);
-      return data;
+      const nextLink: ShareLinkDto = {
+        ...data.shareLink,
+        sharePath: data.shareLink.sharePath ?? data.sharePath,
+      };
+      setShareLinks((prev) => applyShareLinkState(prev, nextLink));
+      return {
+        ...data,
+        shareLink: nextLink,
+      };
     },
     [mode, projects, setShareLinks, tasks],
   );
@@ -277,7 +299,9 @@ export function useWorkspaceOpsActions({
     async (shareLinkId: string) => {
       const nowIso = new Date().toISOString();
       setShareLinks((prev) =>
-        prev.map((link) => (link.id === shareLinkId ? { ...link, revokedAt: nowIso } : link)),
+        prev.map((link) =>
+          link.id === shareLinkId ? { ...link, revokedAt: nowIso, sharePath: null } : link,
+        ),
       );
       if (mode === 'live') {
         await requestJson(`/api/v1/share-links/${shareLinkId}`, { method: 'DELETE' });

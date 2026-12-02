@@ -1,8 +1,8 @@
 import { publicPresignUploadSchema } from '@workloop/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
 import { getDb, isDatabaseConfigured } from '@/db';
-import { attachments, revisionRounds } from '@/db/schema';
+import { attachments, revisionRounds, tasks } from '@/db/schema';
 import { created, fail, fromZodError } from '@/lib/api-response';
 import {
   buildAttachmentKey,
@@ -44,13 +44,15 @@ export async function POST(
   }
 
   const { link } = resolved;
-  if (parsed.data.revisionRoundId) {
+  let targetRoundId: string | null = parsed.data.revisionRoundId ?? null;
+
+  if (targetRoundId) {
     const [round] = await db
       .select({ id: revisionRounds.id })
       .from(revisionRounds)
       .where(
         and(
-          eq(revisionRounds.id, parsed.data.revisionRoundId),
+          eq(revisionRounds.id, targetRoundId),
           eq(revisionRounds.taskId, link.taskId!),
           eq(revisionRounds.ownerId, link.ownerId),
         ),
@@ -59,6 +61,39 @@ export async function POST(
     if (!round) {
       return fail('NOT_FOUND', 'Revision round not found for this task', 404);
     }
+  } else {
+    targetRoundId = await db.transaction(async (tx) => {
+      const [latestRound] = await tx
+        .select({ id: revisionRounds.id })
+        .from(revisionRounds)
+        .where(
+          and(eq(revisionRounds.taskId, link.taskId!), eq(revisionRounds.ownerId, link.ownerId)),
+        )
+        .orderBy(desc(revisionRounds.versionNumber))
+        .limit(1);
+
+      if (latestRound) return latestRound.id;
+
+      const now = new Date();
+      const [createdRound] = await tx
+        .insert(revisionRounds)
+        .values({
+          ownerId: link.ownerId,
+          taskId: link.taskId!,
+          versionNumber: 1,
+          previewUrl: null,
+          summaryChangelog: null,
+          decision: 'pending',
+        })
+        .returning({ id: revisionRounds.id });
+
+      await tx
+        .update(tasks)
+        .set({ currentRoundNumber: 1, updatedAt: now })
+        .where(and(eq(tasks.id, link.taskId!), eq(tasks.ownerId, link.ownerId)));
+
+      return createdRound.id;
+    });
   }
 
   const r2Key = buildAttachmentKey(link.ownerId, link.taskId!, parsed.data.filename);
@@ -74,7 +109,7 @@ export async function POST(
     .values({
       ownerId: link.ownerId,
       taskId: link.taskId!,
-      revisionRoundId: parsed.data.revisionRoundId ?? null,
+      revisionRoundId: targetRoundId,
       uploadedBy: 'stakeholder',
       r2Bucket: getR2BucketName(),
       r2Key,

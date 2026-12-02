@@ -6,11 +6,14 @@ import { hashSecret } from './api-keys.ts';
 import {
   MIN_SHARE_COOKIE_SECRET_LENGTH,
   PIN_MAX_ATTEMPTS,
+  buildSharePath,
   checkPinRateLimit,
   checkPinRateLimitAsync,
   clearPinFailures,
   clearPinFailuresAsync,
   createPinCookieValue,
+  decryptShareToken,
+  encryptShareToken,
   extractClientIp,
   generateShareToken,
   getPinCookieName,
@@ -21,6 +24,7 @@ import {
   recordPinFailure,
   recordPinFailureAsync,
   resolveShareLink,
+  resolveSharePathFromEncrypted,
   verifyPin,
   verifyPinCookieValue,
 } from './share-links.ts';
@@ -35,6 +39,8 @@ let originalCronSecret: string | undefined;
 let originalDatabaseUrl: string | undefined;
 let originalUpstashUrl: string | undefined;
 let originalUpstashToken: string | undefined;
+let originalAiEncryptionKey: string | undefined;
+let originalShareTokenEncryptionKey: string | undefined;
 
 function trackRateLimit(ip: string, tokenHash: string): void {
   trackedRateLimitKeys.push({ ip, tokenHash });
@@ -68,10 +74,14 @@ beforeEach(() => {
   originalDatabaseUrl = env.DATABASE_URL;
   originalUpstashUrl = env.UPSTASH_REDIS_REST_URL;
   originalUpstashToken = env.UPSTASH_REDIS_REST_TOKEN;
+  originalAiEncryptionKey = env.AI_SETTINGS_ENCRYPTION_KEY;
+  originalShareTokenEncryptionKey = env.SHARE_TOKEN_ENCRYPTION_KEY;
 
   env.SHARE_COOKIE_SECRET = TEST_COOKIE_SECRET;
   delete env.UPSTASH_REDIS_REST_URL;
   delete env.UPSTASH_REDIS_REST_TOKEN;
+  delete env.AI_SETTINGS_ENCRYPTION_KEY;
+  delete env.SHARE_TOKEN_ENCRYPTION_KEY;
 });
 
 afterEach(() => {
@@ -87,6 +97,8 @@ afterEach(() => {
   restoreEnv('DATABASE_URL', originalDatabaseUrl);
   restoreEnv('UPSTASH_REDIS_REST_URL', originalUpstashUrl);
   restoreEnv('UPSTASH_REDIS_REST_TOKEN', originalUpstashToken);
+  restoreEnv('AI_SETTINGS_ENCRYPTION_KEY', originalAiEncryptionKey);
+  restoreEnv('SHARE_TOKEN_ENCRYPTION_KEY', originalShareTokenEncryptionKey);
 });
 
 test('extractClientIp prefers first x-forwarded-for IP, falls back to x-real-ip, and truncates long values', () => {
@@ -464,4 +476,49 @@ test('async PIN rate limiting uses Upstash Redis REST pipeline when configured a
   } finally {
     fetchMock.mock.restore();
   }
+});
+
+test('encryptShareToken and decryptShareToken support key precedence, fail gracefully when unconfigured/tampered, and build reusable paths', () => {
+  delete env.SHARE_TOKEN_ENCRYPTION_KEY;
+  delete env.AI_SETTINGS_ENCRYPTION_KEY;
+  delete env.SHARE_COOKIE_SECRET;
+  assert.equal(encryptShareToken('tok_none'), null);
+  assert.equal(decryptShareToken('v1:abc:def:ghi'), null);
+
+  env.SHARE_COOKIE_SECRET = 'fallback-cookie-secret-16chars';
+  const encryptedWithCookie = encryptShareToken('tok_cookie_123');
+  assert.ok(encryptedWithCookie?.startsWith('v1:'));
+  assert.equal(decryptShareToken(encryptedWithCookie), 'tok_cookie_123');
+
+  // AI_SETTINGS_ENCRYPTION_KEY takes precedence over SHARE_COOKIE_SECRET
+  env.AI_SETTINGS_ENCRYPTION_KEY = 'ai-encryption-key-32-chars-minimum!';
+  assert.equal(decryptShareToken(encryptedWithCookie), null);
+  const encryptedWithAi = encryptShareToken('tok_ai_456');
+  assert.ok(encryptedWithAi?.startsWith('v1:'));
+  assert.equal(decryptShareToken(encryptedWithAi), 'tok_ai_456');
+
+  // SHARE_TOKEN_ENCRYPTION_KEY takes precedence over AI_SETTINGS_ENCRYPTION_KEY
+  env.SHARE_TOKEN_ENCRYPTION_KEY = 'dedicated-share-token-key-16!';
+  assert.equal(decryptShareToken(encryptedWithAi), null);
+  const encryptedWithShare = encryptShareToken('tok_share_789');
+  assert.ok(encryptedWithShare);
+  assert.equal(decryptShareToken(encryptedWithShare), 'tok_share_789');
+
+  // Malformed or tampered payloads fail closed (null)
+  assert.equal(decryptShareToken(null), null);
+  assert.equal(decryptShareToken('badformat'), null);
+  const tamperedParts = encryptedWithShare!.split(':');
+  tamperedParts[3] = 'AAAA';
+  assert.equal(decryptShareToken(tamperedParts.join(':')), null);
+
+  // Path builder & active/revoked resolver
+  assert.equal(buildSharePath('task', 'abc'), '/r/abc');
+  assert.equal(buildSharePath('project', 'xyz'), '/p/xyz');
+  assert.equal(resolveSharePathFromEncrypted('task', encryptedWithShare, false), '/r/tok_share_789');
+  assert.equal(
+    resolveSharePathFromEncrypted('project', encryptedWithShare, false),
+    '/p/tok_share_789',
+  );
+  assert.equal(resolveSharePathFromEncrypted('task', encryptedWithShare, true), null);
+  assert.equal(resolveSharePathFromEncrypted('task', null, false), null);
 });

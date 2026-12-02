@@ -23,6 +23,7 @@ export function SharingSettingsTab({ onError }: SharingSettingsTabProps) {
   const [shareExpiryDays, setShareExpiryDays] = useState('30');
   const [revealedShareUrl, setRevealedShareUrl] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
   async function handleCreateProjectShareLink(e: FormEvent) {
     e.preventDefault();
@@ -59,6 +60,13 @@ export function SharingSettingsTab({ onError }: SharingSettingsTabProps) {
     await navigator.clipboard.writeText(revealedShareUrl);
     setCopiedShare(true);
     setTimeout(() => setCopiedShare(false), 2000);
+  }
+
+  async function copySavedLink(linkId: string, sharePath: string) {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    await navigator.clipboard.writeText(`${origin}${sharePath}`);
+    setCopiedLinkId(linkId);
+    setTimeout(() => setCopiedLinkId((prev) => (prev === linkId ? null : prev)), 2000);
   }
 
   return (
@@ -200,13 +208,29 @@ export function SharingSettingsTab({ onError }: SharingSettingsTabProps) {
             </div>
 
             {!link.revokedAt && (
-              <button
-                type="button"
-                onClick={() => void revokeShareLink(link.id)}
-                className="rounded-md border border-red-500/30 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 dark:text-red-400"
-              >
-                {t.common.revoke}
-              </button>
+              <div className="flex items-center gap-2">
+                {link.sharePath && (
+                  <button
+                    type="button"
+                    onClick={() => void copySavedLink(link.id, link.sharePath!)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+                  >
+                    {copiedLinkId === link.id ? (
+                      <Check className="size-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                    {copiedLinkId === link.id ? t.common.copied : t.common.copy}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void revokeShareLink(link.id)}
+                  className="rounded-md border border-red-500/30 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                >
+                  {t.common.revoke}
+                </button>
+              </div>
             )}
           </div>
         ))}
