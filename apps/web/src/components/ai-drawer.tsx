@@ -3,6 +3,8 @@
 import {
   AI_BYOK_PRESET_META,
   type AiChatDonePayload,
+  type AiConversationDetailDto,
+  type AiConversationSummaryDto,
   type AiDraftCardDto,
   type AiFeedbackRating,
   type AiHealthDto,
@@ -13,6 +15,8 @@ import {
   AlertTriangle,
   Cpu,
   Database,
+  History,
+  MessageSquare,
   RefreshCw,
   RotateCcw,
   Send,
@@ -21,6 +25,7 @@ import {
   Square,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -47,8 +52,43 @@ interface DrawerMessage {
   feedbackSent?: boolean;
 }
 
+const ACTIVE_CONVERSATION_STORAGE_KEY = 'workloop:ai:active-conversation-id';
+
+function readSavedConversationId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(ACTIVE_CONVERSATION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedConversationId(id: string | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (id) {
+      window.localStorage.setItem(ACTIVE_CONVERSATION_STORAGE_KEY, id);
+    } else {
+      window.localStorage.removeItem(ACTIVE_CONVERSATION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted browsing contexts.
+  }
+}
+
+function formatConversationTimestamp(iso: string, dateLocale: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(dateLocale, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
 export function AiDrawer() {
-  const { t } = useLocale();
+  const { t, dateLocale } = useLocale();
   const {
     mode,
     isAiDrawerOpen,
@@ -62,6 +102,12 @@ export function AiDrawer() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DrawerMessage[]>([]);
+  const [conversations, setConversations] = useState<AiConversationSummaryDto[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [loadingConversationId, setLoadingConversationId] = useState<string | null>(null);
+  const [deletingConversationId, setDeletingConversationId] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [statusLabel, setStatusLabel] = useState<string | null>(null);
@@ -70,6 +116,19 @@ export function AiDrawer() {
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const backdropMouseDownRef = useRef(false);
+  const hasAutoRestoredRef = useRef(false);
+  const loadRequestIdRef = useRef(0);
+  const conversationIdRef = useRef(conversationId);
+  const messagesLengthRef = useRef(messages.length);
+  const streamingRef = useRef(streaming);
+  const aiDraftPromptRef = useRef(aiDraftPrompt);
+  const loadingConversationIdRef = useRef(loadingConversationId);
+
+  conversationIdRef.current = conversationId;
+  messagesLengthRef.current = messages.length;
+  streamingRef.current = streaming;
+  aiDraftPromptRef.current = aiDraftPrompt;
+  loadingConversationIdRef.current = loadingConversationId;
 
   useEscapeLayer('ai-drawer', isAiDrawerOpen, ESCAPE_PRIORITY.AI_DRAWER, closeAiDrawer);
 
@@ -114,14 +173,169 @@ export function AiDrawer() {
     [],
   );
 
-  useEffect(() => {
-    if (isAiDrawerOpen) {
-      void fetchHealth(selectedSource, false);
+  const fetchConversations = useCallback(async (): Promise<AiConversationSummaryDto[] | null> => {
+    if (mode === 'preview') {
+      setConversations([]);
+      setHistoryError(null);
+      return [];
     }
+
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const res = await fetch('/api/v1/ai/conversations?limit=30', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error?.message ?? t.ai.errLoadHistory);
+      }
+      const list = json.data as AiConversationSummaryDto[];
+      setConversations(list);
+      return list;
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : t.ai.errLoadHistory);
+      return null;
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [mode, t.ai.errLoadHistory]);
+
+  const loadConversation = useCallback(
+    async (id: string) => {
+      if (mode === 'preview') return;
+
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setStreaming(false);
+      setStatusLabel(null);
+      setError(null);
+
+      const reqId = ++loadRequestIdRef.current;
+      setLoadingConversationId(id);
+
+      try {
+        const res = await fetch(`/api/v1/ai/conversations/${encodeURIComponent(id)}`, {
+          cache: 'no-store',
+        });
+        const json = await res.json().catch(() => null);
+        if (reqId !== loadRequestIdRef.current) return;
+
+        if (!res.ok || !json?.ok) {
+          if (res.status === 404 && readSavedConversationId() === id) {
+            writeSavedConversationId(null);
+          }
+          throw new Error(json?.error?.message ?? t.ai.errLoadConversation);
+        }
+
+        const detail = json.data as AiConversationDetailDto;
+        const hydrated: DrawerMessage[] = detail.messages.map((m) => ({
+          localId: m.id,
+          role: m.role,
+          content: m.content,
+          messageId: m.id,
+          citations: [],
+          draftCards: m.draftCards ?? [],
+          rating: m.rating ?? null,
+          feedbackSent: m.rating !== null,
+        }));
+
+        setConversationId(detail.id);
+        setMessages(hydrated);
+        writeSavedConversationId(detail.id);
+        setHistoryOpen(false);
+      } catch (err) {
+        if (reqId === loadRequestIdRef.current) {
+          setError(err instanceof Error ? err.message : t.ai.errLoadConversation);
+        }
+      } finally {
+        if (reqId === loadRequestIdRef.current) {
+          setLoadingConversationId(null);
+        }
+      }
+    },
+    [mode, t.ai.errLoadConversation],
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (id: string) => {
+      if (mode === 'preview') return;
+      setDeletingConversationId(id);
+      setHistoryError(null);
+      try {
+        const res = await fetch(`/api/v1/ai/conversations/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.ok) {
+          throw new Error(json?.error?.message ?? t.ai.errDeleteConversation);
+        }
+
+        setConversations((prev) => prev.filter((item) => item.id !== id));
+        const isCurrent = conversationIdRef.current === id;
+        const isLoadingTarget = loadingConversationIdRef.current === id;
+        if (isCurrent || isLoadingTarget) {
+          loadRequestIdRef.current += 1;
+          setLoadingConversationId(null);
+        }
+        if (isCurrent) {
+          abortRef.current?.abort();
+          abortRef.current = null;
+          setStreaming(false);
+          setStatusLabel(null);
+          setConversationId(null);
+          setMessages([]);
+          writeSavedConversationId(null);
+        } else if (readSavedConversationId() === id) {
+          writeSavedConversationId(null);
+        }
+      } catch (err) {
+        setHistoryError(err instanceof Error ? err.message : t.ai.errDeleteConversation);
+      } finally {
+        setDeletingConversationId(null);
+      }
+    },
+    [mode, t.ai.errDeleteConversation],
+  );
+
+  useEffect(() => {
+    if (!isAiDrawerOpen) return;
+    void fetchHealth(selectedSource, false);
   }, [isAiDrawerOpen, selectedSource, fetchHealth]);
 
   useEffect(() => {
+    if (!isAiDrawerOpen || mode === 'preview') return;
+
+    let cancelled = false;
+    void fetchConversations().then((list) => {
+      if (cancelled || list === null || hasAutoRestoredRef.current) return;
+      hasAutoRestoredRef.current = true;
+
+      if (
+        aiDraftPromptRef.current ||
+        conversationIdRef.current ||
+        messagesLengthRef.current > 0 ||
+        streamingRef.current
+      ) {
+        return;
+      }
+
+      const savedId = readSavedConversationId();
+      if (!savedId) return;
+
+      if (list.some((item) => item.id === savedId)) {
+        void loadConversation(savedId);
+      } else {
+        writeSavedConversationId(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAiDrawerOpen, mode, fetchConversations, loadConversation]);
+
+  useEffect(() => {
     if (isAiDrawerOpen && aiDraftPrompt) {
+      hasAutoRestoredRef.current = true;
       setInput(aiDraftPrompt);
       consumeAiDraftPrompt();
     }
@@ -134,12 +348,17 @@ export function AiDrawer() {
   if (!isAiDrawerOpen) return null;
 
   function handleResetChat() {
+    loadRequestIdRef.current += 1;
     abortRef.current?.abort();
+    abortRef.current = null;
     setStreaming(false);
+    setLoadingConversationId(null);
     setStatusLabel(null);
     setError(null);
     setConversationId(null);
     setMessages([]);
+    setHistoryOpen(false);
+    writeSavedConversationId(null);
   }
 
   function handleStop() {
@@ -150,7 +369,7 @@ export function AiDrawer() {
 
   async function sendPrompt(rawText: string) {
     const trimmed = rawText.trim();
-    if (!trimmed || streaming) return;
+    if (!trimmed || streaming || loadingConversationId) return;
 
     if (mode === 'preview') {
       setError(t.ai.previewModeError);
@@ -234,6 +453,7 @@ export function AiDrawer() {
         sseBuffer = remaining;
 
         for (const evt of events) {
+          if (controller.signal.aborted) break;
           let payload: Record<string, unknown>;
           try {
             payload = JSON.parse(evt.data) as Record<string, unknown>;
@@ -273,6 +493,8 @@ export function AiDrawer() {
             const doneData = payload as unknown as AiChatDonePayload;
             if (doneData.conversationId) {
               setConversationId(doneData.conversationId);
+              writeSavedConversationId(doneData.conversationId);
+              void fetchConversations();
             }
             setMessages((prev) =>
               prev.map((m) =>
@@ -315,9 +537,11 @@ export function AiDrawer() {
             m.citations.length > 0,
         ),
       );
-      setStreaming(false);
-      setStatusLabel(null);
-      abortRef.current = null;
+      if (abortRef.current === controller) {
+        setStreaming(false);
+        setStatusLabel(null);
+        abortRef.current = null;
+      }
     }
   }
 
@@ -445,6 +669,28 @@ export function AiDrawer() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                const next = !historyOpen;
+                setHistoryOpen(next);
+                if (next && mode !== 'preview') {
+                  void fetchConversations();
+                }
+              }}
+              aria-expanded={historyOpen}
+              aria-label={t.ai.historyAria}
+              title={t.ai.historyAria}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition',
+                historyOpen
+                  ? 'border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200'
+                  : 'border-[var(--wl-border)] text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]',
+              )}
+            >
+              <History className="size-3.5" />
+              <span className="hidden sm:inline">{t.ai.history}</span>
+            </button>
+            <button
+              type="button"
               onClick={handleResetChat}
               title={t.ai.newChatTitle}
               className="inline-flex items-center gap-1 rounded-lg border border-[var(--wl-border)] px-2 py-1 text-[11px] font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
@@ -527,8 +773,101 @@ export function AiDrawer() {
           </div>
         )}
 
+        {historyOpen && (
+          <div className="max-h-64 overflow-y-auto border-b border-[var(--wl-border)] bg-[var(--wl-bg)] px-4 py-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--wl-muted)]">
+                  {t.ai.historyHeading}
+                </span>
+                {conversations.length > 0 && (
+                  <span className="mono-num rounded bg-[var(--wl-surface)] px-1.5 py-0.5 text-[10px] text-[var(--wl-muted)]">
+                    {conversations.length}
+                  </span>
+                )}
+              </div>
+              {mode !== 'preview' && (
+                <button
+                  type="button"
+                  onClick={() => void fetchConversations()}
+                  disabled={historyLoading}
+                  aria-label={t.ai.refreshAria}
+                  className="rounded border border-[var(--wl-border)] p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)] disabled:opacity-50"
+                >
+                  <RefreshCw className={cn('size-3', historyLoading && 'animate-spin')} />
+                </button>
+              )}
+            </div>
+
+            {mode === 'preview' ? (
+              <p className="text-xs text-[var(--wl-muted)]">{t.ai.historyPreviewNotice}</p>
+            ) : historyLoading && conversations.length === 0 ? (
+              <p className="text-xs text-[var(--wl-muted)]">{t.ai.historyLoading}</p>
+            ) : historyError ? (
+              <p className="text-xs text-red-600 dark:text-red-400">{historyError}</p>
+            ) : conversations.length === 0 ? (
+              <p className="text-xs text-[var(--wl-muted)]">{t.ai.historyEmpty}</p>
+            ) : (
+              <div className="space-y-1.5">
+                {conversations.map((conv) => {
+                  const isActive = conv.id === conversationId;
+                  const isDeleting = deletingConversationId === conv.id;
+                  return (
+                    <div
+                      key={conv.id}
+                      className={cn(
+                        'flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 transition',
+                        isActive
+                          ? 'border-indigo-500 bg-indigo-500/10'
+                          : 'border-[var(--wl-border)] bg-[var(--wl-surface)] hover:border-indigo-500/40',
+                      )}
+                    >
+                      <button
+                        type="button"
+                        disabled={loadingConversationId === conv.id || isDeleting}
+                        onClick={() => void loadConversation(conv.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <MessageSquare className="size-3 shrink-0 text-indigo-500" />
+                          <span className="truncate text-xs font-medium text-[var(--wl-text)]">
+                            {conv.title}
+                          </span>
+                        </div>
+                        {conv.lastMessagePreview && (
+                          <p className="mt-0.5 truncate text-[11px] text-[var(--wl-muted)]">
+                            {conv.lastMessagePreview}
+                          </p>
+                        )}
+                        <p className="mono-num mt-0.5 text-[10px] text-[var(--wl-muted)]">
+                          {t.ai.messageCount(conv.messageCount)} ·{' '}
+                          {formatConversationTimestamp(conv.updatedAt, dateLocale)}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeleting || loadingConversationId === conv.id}
+                        onClick={() => void handleDeleteConversation(conv.id)}
+                        aria-label={t.ai.deleteConversationAria}
+                        title={t.ai.deleteConversationAria}
+                        className="shrink-0 rounded p-1 text-[var(--wl-muted)] hover:bg-red-500/10 hover:text-red-600 disabled:opacity-50 dark:hover:text-red-400"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {messages.length === 0 ? (
+          {loadingConversationId ? (
+            <div className="py-10 text-center text-xs text-[var(--wl-muted)]">
+              {t.ai.loadingConversation}
+            </div>
+          ) : messages.length === 0 ? (
             <div className="space-y-4 py-6">
               <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-bg)] p-4">
                 <p className="text-xs font-semibold text-[var(--wl-text)]">{t.ai.welcomeTitle}</p>
@@ -552,6 +891,36 @@ export function AiDrawer() {
                   </button>
                 ))}
               </div>
+
+              {mode !== 'preview' && conversations.length > 0 && !historyOpen && (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
+                    {t.ai.historyHeading}
+                  </p>
+                  {conversations.slice(0, 3).map((conv) => (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      onClick={() => void loadConversation(conv.id)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-left transition hover:border-indigo-500/50 hover:bg-[var(--wl-elevated)]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium text-[var(--wl-text)]">
+                          {conv.title}
+                        </p>
+                        {conv.lastMessagePreview && (
+                          <p className="truncate text-[11px] text-[var(--wl-muted)]">
+                            {conv.lastMessagePreview}
+                          </p>
+                        )}
+                      </div>
+                      <span className="mono-num shrink-0 text-[10px] text-[var(--wl-muted)]">
+                        {t.ai.messageCount(conv.messageCount)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             messages.map((msg, msgIdx) => {
@@ -714,7 +1083,7 @@ export function AiDrawer() {
             ) : (
               <button
                 type="submit"
-                disabled={!input.trim()}
+                disabled={!input.trim() || Boolean(loadingConversationId)}
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 <Send className="size-3.5" />

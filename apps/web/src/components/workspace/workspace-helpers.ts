@@ -34,6 +34,9 @@ export type DetailsCacheUpdater = (
 export interface WorkspaceContextValue {
   mode: WorkspaceMode;
   userEmail: string | null;
+  userDisplayName: string | null;
+  accountDeletionEnabled: boolean;
+  setUserDisplayName: (name: string | null) => void;
   r2Enabled: boolean;
   fcmServerEnabled: boolean;
   mailerProvider: EmailProvider | null;
@@ -68,7 +71,16 @@ export interface WorkspaceContextValue {
   loadTaskDetail: (taskId: string) => Promise<TaskDetailDto | null>;
   createTask: (input: CreateTaskInput) => Promise<TaskDto | null>;
   updateTask: (taskId: string, input: UpdateTaskInput) => Promise<TaskDetailDto | null>;
-  updateTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
+  updateTaskStatus: (
+    taskId: string,
+    status: TaskStatus,
+    options?: {
+      position?: number;
+      archived?: boolean;
+      rebalance?: Array<{ id: string; position: number }>;
+    },
+  ) => Promise<void>;
+  restoreTask: (taskId: string, status?: TaskStatus) => Promise<void>;
   createTag: (name: string, color: string) => Promise<TagDto | null>;
   updateTag: (tagId: string, input: UpdateTagInput) => Promise<TagDto | null>;
   deleteTag: (tagId: string) => Promise<void>;

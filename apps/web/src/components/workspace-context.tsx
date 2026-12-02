@@ -38,6 +38,7 @@ export function WorkspaceProvider({
   children: ReactNode;
 }) {
   const [projects, setProjects] = useState<ProjectDto[]>(initial.projects);
+  const [userDisplayName, setUserDisplayName] = useState<string | null>(initial.userDisplayName);
   const [tags, setTags] = useState<TagDto[]>(initial.tags);
   const [tasks, setTasks] = useState<TaskDto[]>(initial.tasks);
   const [archivedTasks, setArchivedTasks] = useState<TaskDto[]>(initial.archivedTasks);
@@ -162,6 +163,9 @@ export function WorkspaceProvider({
     () => ({
       mode: initial.mode,
       userEmail: initial.userEmail,
+      userDisplayName,
+      accountDeletionEnabled: initial.accountDeletionEnabled,
+      setUserDisplayName,
       r2Enabled: initial.r2Enabled,
       fcmServerEnabled: initial.fcmServerEnabled,
       mailerProvider: initial.mailerProvider,
@@ -200,6 +204,8 @@ export function WorkspaceProvider({
     [
       initial.mode,
       initial.userEmail,
+      userDisplayName,
+      initial.accountDeletionEnabled,
       initial.r2Enabled,
       initial.fcmServerEnabled,
       initial.mailerProvider,

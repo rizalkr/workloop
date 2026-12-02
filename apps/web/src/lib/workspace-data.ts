@@ -37,15 +37,19 @@ import {
   DEMO_TAGS,
   DEMO_TASKS,
 } from './demo-data';
+import { extractDisplayNameFromMetadata } from './account';
 import { getLocalDevUser, isLocalDevAuthEnabled } from './auth';
 import { isFcmServerConfigured } from './fcm';
 import { getConfiguredEmailProvider, type EmailProvider } from './mailer';
+import { isSupabaseAdminConfigured } from './supabase/env';
 import { createServerSupabaseClient, isSupabaseServerConfigured } from './supabase/server';
 import { ensureDefaultTags, getTaskDetailForOwner, listTasksForOwner } from './task-queries';
 
 export interface WorkspaceBootstrapData {
   mode: 'live' | 'preview';
   userEmail: string | null;
+  userDisplayName: string | null;
+  accountDeletionEnabled: boolean;
   r2Enabled: boolean;
   fcmServerEnabled: boolean;
   mailerProvider: EmailProvider | null;
@@ -88,6 +92,8 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
     return {
       mode: 'preview',
       userEmail: 'preview@workloop.local',
+      userDisplayName: 'Preview User',
+      accountDeletionEnabled: false,
       r2Enabled: false,
       fcmServerEnabled: false,
       mailerProvider: null,
@@ -105,7 +111,11 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
     };
   }
 
-  let user: { id: string; email?: string | null } | null = null;
+  let user: {
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown>;
+  } | null = null;
   if (supabaseConfigured) {
     const supabase = await createServerSupabaseClient();
     const {
@@ -120,6 +130,8 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
     return {
       mode: 'preview',
       userEmail: null,
+      userDisplayName: null,
+      accountDeletionEnabled: false,
       r2Enabled,
       fcmServerEnabled,
       mailerProvider,
@@ -219,6 +231,10 @@ export async function loadWorkspaceBootstrap(): Promise<WorkspaceBootstrapData> 
   return {
     mode: 'live',
     userEmail: user.email ?? null,
+    userDisplayName: supabaseConfigured
+      ? extractDisplayNameFromMetadata(user.user_metadata)
+      : 'Local Dev',
+    accountDeletionEnabled: supabaseConfigured ? isSupabaseAdminConfigured() : localDevAuth,
     r2Enabled,
     fcmServerEnabled,
     mailerProvider,

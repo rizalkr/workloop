@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { useLocale } from '@/components/locale-provider';
+import { AccountSettingsTab } from '@/components/settings/account-settings-tab';
 import { DeveloperSettingsTab } from '@/components/settings/developer-settings-tab';
 import { GeneralSettingsTab } from '@/components/settings/general-settings-tab';
 import { NotificationsSettingsTab } from '@/components/settings/notifications-settings-tab';
 import { SharingSettingsTab } from '@/components/settings/sharing-settings-tab';
 import { cn } from '@/lib/cn';
 
-type SettingsTab = 'general' | 'notifications' | 'sharing' | 'developer';
+type SettingsTab = 'general' | 'notifications' | 'sharing' | 'developer' | 'account';
 
 export default function SettingsPage() {
   const { t } = useLocale();
@@ -20,6 +21,7 @@ export default function SettingsPage() {
     { id: 'notifications', label: t.settings.tabs.notifications },
     { id: 'sharing', label: t.settings.tabs.sharing },
     { id: 'developer', label: t.settings.tabs.developer },
+    { id: 'account', label: t.settings.tabs.account },
   ];
 
   return (
@@ -31,25 +33,34 @@ export default function SettingsPage() {
         <p className="text-xs text-[var(--wl-muted)]">{t.settings.subtitle}</p>
       </div>
 
-      <div className="flex flex-wrap gap-1 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-1">
-        {settingsTabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => {
-              setActiveTab(tab.id);
-              setError(null);
-            }}
-            className={cn(
-              'rounded-lg px-3 py-1.5 text-xs font-medium transition',
-              activeTab === tab.id
-                ? 'bg-indigo-600/10 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
-                : 'text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]',
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div
+        role="tablist"
+        aria-label={t.settings.title}
+        className="flex flex-wrap gap-1 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-1"
+      >
+        {settingsTabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setError(null);
+              }}
+              className={cn(
+                'rounded-lg px-3 py-1.5 text-xs font-medium transition',
+                isActive
+                  ? 'bg-indigo-600/10 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                  : 'text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]',
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {error && (
@@ -62,6 +73,7 @@ export default function SettingsPage() {
       {activeTab === 'notifications' && <NotificationsSettingsTab onError={setError} />}
       {activeTab === 'sharing' && <SharingSettingsTab onError={setError} />}
       {activeTab === 'developer' && <DeveloperSettingsTab onError={setError} />}
+      {activeTab === 'account' && <AccountSettingsTab onError={setError} />}
     </div>
   );
 }

@@ -221,49 +221,163 @@ export function useWorkspaceCoreActions({
   );
 
   const updateTaskStatus = useCallback(
-    async (taskId: string, status: TaskStatus) => {
-      const prevTask = tasks.find((t) => t.id === taskId) ?? null;
-      const prevArchived = archivedTasks.find((t) => t.id === taskId) ?? null;
-      const prevDetail = detailsCacheRef.current[taskId];
+    async (
+      taskId: string,
+      status: TaskStatus,
+      options?: {
+        position?: number;
+        archived?: boolean;
+        rebalance?: Array<{ id: string; position: number }>;
+      },
+    ) => {
+      const rebalanceItems = options?.rebalance ?? [];
+      const affectedIds = new Set<string>([taskId, ...rebalanceItems.map((item) => item.id)]);
+      const prevActiveById = new Map(
+        tasks.filter((t) => affectedIds.has(t.id)).map((t) => [t.id, t]),
+      );
+      const prevArchivedById = new Map(
+        archivedTasks.filter((t) => affectedIds.has(t.id)).map((t) => [t.id, t]),
+      );
+      const prevCacheById = new Map<string, (typeof detailsCacheRef.current)[string]>();
+      for (const id of affectedIds) {
+        const cached = detailsCacheRef.current[id];
+        if (cached) {
+          prevCacheById.set(id, cached);
+        }
+      }
+
+      const existingTask =
+        prevActiveById.get(taskId) ??
+        prevArchivedById.get(taskId) ??
+        prevCacheById.get(taskId) ??
+        null;
       const nowIso = new Date().toISOString();
+      const nextArchivedAt =
+        options?.archived === false
+          ? null
+          : options?.archived === true
+            ? nowIso
+            : status !== 'done'
+              ? null
+              : existingTask?.archivedAt ?? null;
+
+      const rebalanceMap = new Map(rebalanceItems.map((item) => [item.id, item.position]));
+
       const applyStatus = <T extends TaskDto>(t: T): T => ({
         ...t,
         status,
-        completedAt: status === 'done' ? nowIso : null,
+        ...(options?.position !== undefined ? { position: options.position } : {}),
+        completedAt:
+          status !== 'done'
+            ? null
+            : t.status === 'done' && t.completedAt && nextArchivedAt === null && !t.archivedAt
+              ? t.completedAt
+              : nowIso,
+        archivedAt: nextArchivedAt,
         updatedAt: nowIso,
       });
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? applyStatus(t) : t)));
-      setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? applyStatus(t) : t)));
-      setDetailsCache((prev) =>
-        prev[taskId]
-          ? {
-              ...prev,
-              [taskId]: applyStatus(prev[taskId]),
-            }
-          : prev,
-      );
+
+      const patchRebalance = <T extends TaskDto>(t: T): T =>
+        rebalanceMap.has(t.id)
+          ? { ...t, position: rebalanceMap.get(t.id)!, updatedAt: nowIso }
+          : t;
+
+      if (nextArchivedAt === null) {
+        const fromArchived = prevArchivedById.get(taskId) ?? existingTask;
+        setArchivedTasks((prev) => prev.filter((t) => t.id !== taskId));
+        setTasks((prev) => {
+          const existsInActive = prev.some((t) => t.id === taskId);
+          if (existsInActive) {
+            return prev.map((t) => (t.id === taskId ? applyStatus(t) : patchRebalance(t)));
+          }
+          const patched = prev.map(patchRebalance);
+          return fromArchived ? [applyStatus(fromArchived), ...patched] : patched;
+        });
+      } else {
+        const fromActive = prevActiveById.get(taskId) ?? existingTask;
+        setTasks((prev) => prev.filter((t) => t.id !== taskId).map(patchRebalance));
+        setArchivedTasks((prev) => {
+          const existsInArchive = prev.some((t) => t.id === taskId);
+          if (existsInArchive) {
+            return prev.map((t) => (t.id === taskId ? applyStatus(t) : t));
+          }
+          return fromActive ? [applyStatus(fromActive), ...prev] : prev;
+        });
+      }
+
+      setDetailsCache((prev) => {
+        const next = { ...prev };
+        if (next[taskId]) {
+          next[taskId] = applyStatus(next[taskId]);
+        }
+        for (const [id, pos] of rebalanceMap.entries()) {
+          if (next[id]) {
+            next[id] = { ...next[id], position: pos, updatedAt: nowIso };
+          }
+        }
+        return next;
+      });
 
       if (mode === 'live') {
         try {
           await requestJson(`/api/v1/tasks/${taskId}/status`, {
             method: 'PATCH',
-            body: { status },
+            body: {
+              status,
+              ...(options?.position !== undefined ? { position: options.position } : {}),
+              ...(options?.archived !== undefined ? { archived: options.archived } : {}),
+              ...(rebalanceItems.length > 0 ? { rebalance: rebalanceItems } : {}),
+            },
           });
         } catch (error) {
-          if (prevTask) {
-            setTasks((prev) => prev.map((t) => (t.id === taskId ? prevTask : t)));
-          }
-          if (prevArchived) {
-            setArchivedTasks((prev) => prev.map((t) => (t.id === taskId ? prevArchived : t)));
-          }
-          setDetailsCache((prev) =>
-            prevDetail ? { ...prev, [taskId]: prevDetail } : prev,
-          );
+          const restoreAffectedList = (
+            current: TaskDto[],
+            prevById: Map<string, TaskDto>,
+          ): TaskDto[] => {
+            const seen = new Set<string>();
+            const restored: TaskDto[] = [];
+            for (const item of current) {
+              if (affectedIds.has(item.id)) {
+                const original = prevById.get(item.id);
+                if (original) {
+                  restored.push(original);
+                  seen.add(item.id);
+                }
+              } else {
+                restored.push(item);
+              }
+            }
+            for (const [id, original] of prevById.entries()) {
+              if (!seen.has(id)) {
+                restored.push(original);
+              }
+            }
+            return restored;
+          };
+
+          setTasks((prev) => restoreAffectedList(prev, prevActiveById));
+          setArchivedTasks((prev) => restoreAffectedList(prev, prevArchivedById));
+          setDetailsCache((prev) => {
+            const next = { ...prev };
+            for (const [id, original] of prevCacheById.entries()) {
+              if (next[id]) {
+                next[id] = original;
+              }
+            }
+            return next;
+          });
           throw error;
         }
       }
     },
     [archivedTasks, detailsCacheRef, mode, setArchivedTasks, setDetailsCache, setTasks, tasks],
+  );
+
+  const restoreTask = useCallback(
+    async (taskId: string, status: TaskStatus = 'backlog') => {
+      await updateTaskStatus(taskId, status, { archived: false });
+    },
+    [updateTaskStatus],
   );
 
   const createTag = useCallback(
@@ -462,6 +576,7 @@ export function useWorkspaceCoreActions({
       createTask,
       updateTask,
       updateTaskStatus,
+      restoreTask,
       createTag,
       updateTag,
       deleteTag,
@@ -475,6 +590,7 @@ export function useWorkspaceCoreActions({
       createTask,
       updateTask,
       updateTaskStatus,
+      restoreTask,
       createTag,
       updateTag,
       deleteTag,

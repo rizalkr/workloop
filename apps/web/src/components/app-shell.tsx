@@ -49,6 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const {
     mode,
     userEmail,
+    userDisplayName,
     projects,
     tasks,
     openNewTask,
@@ -239,7 +240,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="hidden border-t border-[var(--wl-border)] p-3 md:block">
           <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="truncate text-[var(--wl-muted)]">{userEmail ?? t.nav.localSession}</span>
+            <span className="truncate text-[var(--wl-muted)]" title={userEmail ?? undefined}>
+              {userDisplayName || userEmail || t.nav.localSession}
+            </span>
             <span
               className={cn(
                 'rounded px-1.5 py-0.5 font-medium uppercase',

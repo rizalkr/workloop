@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   GitCommitHorizontal,
   Link2,
+  RotateCcw,
   Sparkles,
   Upload,
   X,
@@ -42,6 +43,7 @@ export function TaskDetailDrawer() {
     loadTaskDetail,
     updateTask,
     updateTaskStatus,
+    restoreTask,
     uploadTaskAttachment,
     openAiDrawer,
   } = useWorkspace();
@@ -55,6 +57,7 @@ export function TaskDetailDrawer() {
   const [uploading, setUploading] = useState(false);
   const [dueLocal, setDueLocal] = useState('');
   const [savingDue, setSavingDue] = useState(false);
+  const [restoringTask, setRestoringTask] = useState(false);
   const backdropMouseDownRef = useRef(false);
   const tasksRef = useRef(tasks);
   const archivedTasksRef = useRef(archivedTasks);
@@ -154,14 +157,20 @@ export function TaskDetailDrawer() {
   const dueInfo = detail ? formatDueShort(detail.dueAt, dateLocale) : null;
 
   async function handleStatusChange(nextStatus: TaskStatus) {
-    if (!detail) return;
+    if (!detail || restoringTask) return;
     const prevDetail = detail;
     const nowIso = new Date().toISOString();
     setFeedbackMsg(null);
     setDetail({
       ...prevDetail,
       status: nextStatus,
-      completedAt: nextStatus === 'done' ? nowIso : null,
+      completedAt:
+        nextStatus !== 'done'
+          ? null
+          : prevDetail.status === 'done' && prevDetail.completedAt && !prevDetail.archivedAt
+            ? prevDetail.completedAt
+            : nowIso,
+      archivedAt: nextStatus === 'done' ? prevDetail.archivedAt : null,
       updatedAt: nowIso,
     });
     try {
@@ -169,6 +178,32 @@ export function TaskDetailDrawer() {
     } catch (err) {
       setDetail(prevDetail);
       setFeedbackMsg(err instanceof Error ? err.message : t.taskDetail.errUpdateDecision);
+    }
+  }
+
+  async function handleRestoreFromArchive() {
+    if (!detail || restoringTask) return;
+    const prevDetail = detail;
+    setRestoringTask(true);
+    setFeedbackMsg(null);
+    try {
+      await restoreTask(prevDetail.id, 'backlog');
+      const nowIso = new Date().toISOString();
+      setDetail((current) =>
+        current && current.id === prevDetail.id
+          ? {
+              ...current,
+              status: 'backlog',
+              completedAt: null,
+              archivedAt: null,
+              updatedAt: nowIso,
+            }
+          : current,
+      );
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : t.archive.errRestore);
+    } finally {
+      setRestoringTask(false);
     }
   }
 
@@ -354,8 +389,19 @@ export function TaskDetailDrawer() {
                     </span>
                   )}
                   {detail.archivedAt && formatDateTimeFull(detail.archivedAt, dateLocale) && (
-                    <span>
-                      {t.common.archivedAt}: {formatDateTimeFull(detail.archivedAt, dateLocale)}
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <span>
+                        {t.common.archivedAt}: {formatDateTimeFull(detail.archivedAt, dateLocale)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={restoringTask}
+                        onClick={() => void handleRestoreFromArchive()}
+                        className="inline-flex items-center gap-1 rounded border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--wl-text)] hover:border-indigo-500/40 hover:text-indigo-600 disabled:opacity-50 dark:hover:text-indigo-300"
+                      >
+                        <RotateCcw className="size-3" />
+                        {restoringTask ? t.taskDetail.restoring : t.taskDetail.restoreToBoard}
+                      </button>
                     </span>
                   )}
                 </div>
@@ -376,8 +422,9 @@ export function TaskDetailDrawer() {
                     </label>
                     <select
                       value={detail.status}
+                      disabled={restoringTask}
                       onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
-                      className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+                      className="w-full rounded-md border border-[var(--wl-border)] bg-[var(--wl-surface)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500 disabled:opacity-50"
                     >
                       {TASK_STATUSES.map((status) => (
                         <option key={status} value={status}>

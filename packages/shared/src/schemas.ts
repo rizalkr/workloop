@@ -102,6 +102,16 @@ export const updateTaskSchema = z
 export const updateTaskStatusSchema = z.object({
   status: z.enum(TASK_STATUSES),
   position: z.number().finite().optional(),
+  archived: z.boolean().optional(),
+  rebalance: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        position: z.number().finite(),
+      }),
+    )
+    .max(200)
+    .optional(),
 });
 
 export const createRevisionRoundSchema = z.object({
@@ -318,3 +328,25 @@ export const aiFeedbackSchema = z
       Boolean(data.notes && data.notes.length > 0),
     { message: 'Provide a rating, correctedToolCalls, or notes' },
   );
+
+export const aiConversationListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(25),
+});
+
+export const aiConversationIdParamSchema = z.object({
+  id: z.string().uuid('Invalid conversation ID'),
+});
+
+export const updateAccountProfileSchema = z.object({
+  displayName: z.string().trim().max(80),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required').max(128),
+  newPassword: z.string().min(6, 'Password must be at least 6 characters').max(128),
+});
+
+export const deleteAccountSchema = z.object({
+  currentPassword: z.string().max(128).optional(),
+  confirmation: z.literal('DELETE'),
+});

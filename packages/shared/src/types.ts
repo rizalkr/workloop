@@ -20,6 +20,7 @@ import type {
 import type {
   aiChatRequestSchema,
   aiFeedbackSchema,
+  changePasswordSchema,
   createApiKeySchema,
   createProjectSchema,
   createRecurringRuleSchema,
@@ -29,12 +30,14 @@ import type {
   createTagSchema,
   createTaskReminderSchema,
   createTaskSchema,
+  deleteAccountSchema,
   markNotificationsSchema,
   presignUploadSchema,
   publicPresignUploadSchema,
   publicProjectRequestSchema,
   publicReviewActionSchema,
   registerDeviceTokenSchema,
+  updateAccountProfileSchema,
   updateProjectSchema,
   updateRecurringRuleSchema,
   updateRevisionDecisionSchema,
@@ -70,6 +73,9 @@ export type MarkNotificationsInput = z.infer<typeof markNotificationsSchema>;
 export type RegisterDeviceTokenInput = z.infer<typeof registerDeviceTokenSchema>;
 export type AiChatRequestInput = z.infer<typeof aiChatRequestSchema>;
 export type AiFeedbackInput = z.infer<typeof aiFeedbackSchema>;
+export type UpdateAccountProfileInput = z.infer<typeof updateAccountProfileSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 
 export interface TagDto {
   id: string;
@@ -379,4 +385,30 @@ export interface AiFeedbackResultDto {
   rating: AiFeedbackRating | null;
   hasCorrection: boolean;
   createdAt: string;
+}
+
+export interface AiConversationSummaryDto {
+  id: string;
+  title: string;
+  messageCount: number;
+  lastMessagePreview: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiConversationMessageDto {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  draftCards: AiDraftCardDto[];
+  rating: AiFeedbackRating | null;
+  createdAt: string;
+}
+
+export interface AiConversationDetailDto {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: AiConversationMessageDto[];
 }
