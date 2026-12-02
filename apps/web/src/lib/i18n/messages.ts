@@ -167,6 +167,15 @@ export const en = {
     pushPreviewRegistered: 'Registered preview Web Push token.',
     pushLiveRegistered: 'Web Push enabled and device token registered.',
     errEnableWebPush: 'Could not enable Web Push',
+    sendTestPush: 'Send Test Push',
+    sendingTestPush: 'Sending...',
+    testPushSent: (sent: number, total: number) => `Test push sent to ${sent}/${total} device(s).`,
+    errTestPush: 'Could not send test push',
+    sendTestEmail: 'Send Test Email',
+    sendingTestEmail: 'Sending...',
+    testEmailSent: (to: string, provider: string) =>
+      `Test email sent to ${to} via ${provider.toUpperCase()}.`,
+    errTestEmail: 'Could not send test email',
     sharingTitle: 'Ticket & Review Links (/p/[token] & /r/[token])',
     sharingSubtitle:
       'Create PIN-protected project ticket portal links without requiring an account.',
@@ -824,6 +833,15 @@ export const id: Messages = {
     pushPreviewRegistered: 'Token Web Push mode pratinjau terdaftar.',
     pushLiveRegistered: 'Web Push aktif dan token perangkat terdaftar.',
     errEnableWebPush: 'Tidak dapat mengaktifkan Web Push',
+    sendTestPush: 'Kirim Tes Push',
+    sendingTestPush: 'Mengirim...',
+    testPushSent: (sent: number, total: number) => `Tes push terkirim ke ${sent}/${total} perangkat.`,
+    errTestPush: 'Gagal mengirim tes push',
+    sendTestEmail: 'Kirim Tes Email',
+    sendingTestEmail: 'Mengirim...',
+    testEmailSent: (to: string, provider: string) =>
+      `Tes email terkirim ke ${to} melalui ${provider.toUpperCase()}.`,
+    errTestEmail: 'Gagal mengirim tes email',
     sharingTitle: 'Tautan Tiket & Review (/p/[token] & /r/[token])',
     sharingSubtitle:
       'Buat tautan portal tiket proyek berpelindung PIN tanpa perlu akun.',

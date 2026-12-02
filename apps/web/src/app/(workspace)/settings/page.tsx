@@ -96,6 +96,8 @@ export default function SettingsPage() {
   // Push notification state
   const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [testPushBusy, setTestPushBusy] = useState(false);
+  const [testEmailBusy, setTestEmailBusy] = useState(false);
 
   // Personal API Key form
   const [keyName, setKeyName] = useState('');
@@ -224,6 +226,46 @@ export default function SettingsPage() {
       setError(err instanceof Error ? err.message : t.settings.errEnableWebPush);
     } finally {
       setPushBusy(false);
+    }
+  }
+
+  async function handleSendTestPush() {
+    setTestPushBusy(true);
+    setPushStatusMsg(null);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/notifications/test-push', { method: 'POST' });
+      const json = (await res.json().catch(() => null)) as
+        | { ok?: boolean; data?: { sent: number; totalDevices: number }; error?: { message?: string } }
+        | null;
+      if (!res.ok || !json?.ok || !json.data) {
+        throw new Error(json?.error?.message || t.settings.errTestPush);
+      }
+      setPushStatusMsg(t.settings.testPushSent(json.data.sent, json.data.totalDevices));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.settings.errTestPush);
+    } finally {
+      setTestPushBusy(false);
+    }
+  }
+
+  async function handleSendTestEmail() {
+    setTestEmailBusy(true);
+    setPushStatusMsg(null);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/notifications/test-email', { method: 'POST' });
+      const json = (await res.json().catch(() => null)) as
+        | { ok?: boolean; data?: { provider: string; to: string }; error?: { message?: string } }
+        | null;
+      if (!res.ok || !json?.ok || !json.data) {
+        throw new Error(json?.error?.message || t.settings.errTestEmail);
+      }
+      setPushStatusMsg(t.settings.testEmailSent(json.data.to, json.data.provider));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.settings.errTestEmail);
+    } finally {
+      setTestEmailBusy(false);
     }
   }
 
@@ -556,14 +598,32 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={pushBusy}
-              onClick={() => void handleEnableWebPush()}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {pushBusy ? t.settings.registeringPush : t.settings.enableWebPush}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={pushBusy || testPushBusy}
+                onClick={() => void handleEnableWebPush()}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {pushBusy ? t.settings.registeringPush : t.settings.enableWebPush}
+              </button>
+              <button
+                type="button"
+                disabled={testPushBusy || pushBusy || !fcmServerEnabled || deviceTokens.length === 0}
+                onClick={() => void handleSendTestPush()}
+                className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-50"
+              >
+                {testPushBusy ? t.settings.sendingTestPush : t.settings.sendTestPush}
+              </button>
+              <button
+                type="button"
+                disabled={testEmailBusy || !mailerProvider}
+                onClick={() => void handleSendTestEmail()}
+                className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)] disabled:opacity-50"
+              >
+                {testEmailBusy ? t.settings.sendingTestEmail : t.settings.sendTestEmail}
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">

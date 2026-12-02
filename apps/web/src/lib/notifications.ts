@@ -14,7 +14,7 @@ const EMAIL_ENABLED_TYPES = new Set<NotificationType>([
   'overdue',
 ]);
 
-async function resolveOwnerEmail(db: WorkloopDb, ownerId: string): Promise<string | null> {
+export async function resolveOwnerEmail(db: WorkloopDb, ownerId: string): Promise<string | null> {
   try {
     const rows = await db.execute(
       sql`select email from auth.users where id = ${ownerId}::uuid limit 1`,
