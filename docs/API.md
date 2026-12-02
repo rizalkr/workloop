@@ -93,6 +93,7 @@ Implemented in `apps/web/src/lib/api-response.ts`:
 | `503` | `DB_UNCONFIGURED` | `DATABASE_URL` is not configured. |
 | `503` | `R2_UNCONFIGURED` | Cloudflare R2 credentials are not configured. |
 | `503` | `CRON_UNCONFIGURED` | `CRON_SECRET` is not configured. |
+| `503` | `SHARE_SECRET_UNCONFIGURED` | `SHARE_COOKIE_SECRET` is missing or shorter than 16 characters in production. |
 | `503` | `AI_SERVICE_UNCONFIGURED` | Neither BYOK nor server `LLM_SERVICE_URL` is configured. |
 | `503` | `ENCRYPTION_UNCONFIGURED` | `AI_SETTINGS_ENCRYPTION_KEY` is missing when saving a BYOK API key. |
 
@@ -163,8 +164,9 @@ Implemented in `apps/web/src/lib/share-links.ts`:
 - Successful `POST /api/v1/public/verify-pin` sets an `HttpOnly`, `SameSite=Lax`, `Path=/` cookie (`Secure` in production):
   - **Cookie name**: `wl_share_pin_<tokenHash.slice(0, 16)>`
   - **Value**: `<tokenHash.slice(0, 24)>.<expUnixSec>.<hmacSha256Base64Url>`
+  - **Signing Secret**: Uses `SHARE_COOKIE_SECRET` (`>= 16` chars). Production fails closed (`503 SHARE_SECRET_UNCONFIGURED`) when missing or weak; non-production generates an ephemeral random per-process secret when unset.
   - **TTL**: 12 hours (`43200` seconds)
-- **Rate Limit**: 5 failed attempts per `(clientIp, tokenHash)` within a 15-minute window returns `429 RATE_LIMITED` with `Retry-After`.
+- **Rate Limit**: 5 failed attempts per `(clientIp, tokenHash)` within a 15-minute window returns `429 RATE_LIMITED` with `Retry-After`. Uses Upstash Redis REST (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) with hashed keys when configured for cross-instance serverless consistency, falling back gracefully to a bounded per-isolate in-memory `Map` (max 5,000 entries).
 
 ### 2.5 Internal Cron Secret (`verifyCronRequest`)
 
@@ -795,7 +797,7 @@ Creates a project request link (`/p/{token}`) or task deliverable review link (`
   - `canSubmitRevision` (`boolean`, optional, default `true`; forced `false` for `"project"`)
   - `expiresInDays` (`integer | null`, optional, `1..365`)
 - **Success `201 Created`**: `{ "shareLink": ShareLinkDto, "plaintextToken": "...", "sharePath": "/r/..." }`
-- **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`.
+- **Errors**: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `503 DB_UNCONFIGURED`, `503 SHARE_SECRET_UNCONFIGURED`.
 
 #### `DELETE /api/v1/share-links/{id}`
 Revokes a share link immediately (`revokedAt = now`).
@@ -817,7 +819,7 @@ Verifies a share link PIN and sets the `wl_share_pin_<tokenHash16>` cookie. Rate
   - `token` (`string`, required, 8-128)
   - `pin` (`string`, required, 4-8 digits)
 - **Success `200 OK`**: `{ "verified": true }` (+ `Set-Cookie`)
-- **Errors**: `400 VALIDATION_ERROR`, `401 INVALID_PIN` (`details.remainingAttempts`), `429 RATE_LIMITED` (`Retry-After` header, `details.retryAfterSeconds`), `503 DB_UNCONFIGURED`.
+- **Errors**: `400 VALIDATION_ERROR`, `401 INVALID_PIN` (`details.remainingAttempts`), `429 RATE_LIMITED` (`Retry-After` header, `details.retryAfterSeconds`), `503 DB_UNCONFIGURED`, `503 SHARE_SECRET_UNCONFIGURED`.
 
 #### `GET /api/v1/public/p/{token}`
 Fetches project portal metadata and up to 10 recent stakeholder requests (`source = "stakeholder_link"`).

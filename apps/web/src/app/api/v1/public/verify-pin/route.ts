@@ -6,18 +6,26 @@ import { shareLinks } from '@/db/schema';
 import { hashSecret } from '@/lib/api-keys';
 import { fail, fromZodError } from '@/lib/api-response';
 import {
-  checkPinRateLimit,
-  clearPinFailures,
+  checkPinRateLimitAsync,
+  clearPinFailuresAsync,
   createPinCookieValue,
   extractClientIp,
   getPinCookieName,
-  recordPinFailure,
+  isShareCookieSecretConfigured,
+  recordPinFailureAsync,
   verifyPin,
 } from '@/lib/share-links';
 
 export async function POST(request: NextRequest) {
   if (!isDatabaseConfigured()) {
     return fail('DB_UNCONFIGURED', 'Database is not configured', 503);
+  }
+  if (!isShareCookieSecretConfigured()) {
+    return fail(
+      'SHARE_SECRET_UNCONFIGURED',
+      'SHARE_COOKIE_SECRET is not configured on the server',
+      503,
+    );
   }
 
   const body = await request.json().catch(() => null);
@@ -28,7 +36,7 @@ export async function POST(request: NextRequest) {
 
   const tokenHash = hashSecret(parsed.data.token.trim());
   const clientIp = extractClientIp(request);
-  const limit = checkPinRateLimit(clientIp, tokenHash);
+  const limit = await checkPinRateLimitAsync(clientIp, tokenHash);
 
   if (!limit.allowed) {
     return NextResponse.json(
@@ -62,16 +70,16 @@ export async function POST(request: NextRequest) {
     .limit(1);
 
   if (!link) {
-    const remaining = recordPinFailure(clientIp, tokenHash);
+    const remaining = await recordPinFailureAsync(clientIp, tokenHash);
     return fail('INVALID_PIN', 'Invalid share link or PIN', 401, { remainingAttempts: remaining });
   }
 
   if (link.pinHash && !verifyPin(parsed.data.pin, link.pinHash)) {
-    const remaining = recordPinFailure(clientIp, tokenHash);
+    const remaining = await recordPinFailureAsync(clientIp, tokenHash);
     return fail('INVALID_PIN', 'Incorrect PIN code', 401, { remainingAttempts: remaining });
   }
 
-  clearPinFailures(clientIp, tokenHash);
+  await clearPinFailuresAsync(clientIp, tokenHash);
   const cookie = createPinCookieValue(tokenHash);
   const response = NextResponse.json({ ok: true as const, data: { verified: true } });
   response.cookies.set(getPinCookieName(tokenHash), cookie.value, {

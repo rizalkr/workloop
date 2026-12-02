@@ -19,3 +19,6 @@ out/
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# Knowledge graph cache
+graphify-out/
