@@ -32,6 +32,12 @@ export interface AttachmentsUploadApi {
 
 const ALLOWED_MIME_SET = new Set<string>(ALLOWED_ATTACHMENT_MIME_TYPES);
 
+export function isPreviewableImageMime(mimeType: string | null | undefined): boolean {
+  if (!mimeType) return false;
+  const normalized = mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return normalized.startsWith('image/');
+}
+
 const EXTENSION_TO_MIME: Record<string, AllowedAttachmentMimeType> = {
   png: 'image/png',
   jpg: 'image/jpeg',

@@ -40,6 +40,8 @@ function getR2Client(): S3Client {
     region: 'auto',
     endpoint: customEndpoint || `https://${accountId}.r2.cloudflarestorage.com`,
     forcePathStyle: Boolean(customEndpoint),
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
     credentials: { accessKeyId, secretAccessKey },
   });
 
@@ -90,14 +92,16 @@ export async function headR2Object(key: string) {
 export async function createPresignedDownloadUrl(params: {
   key: string;
   filename: string;
+  disposition?: 'inline' | 'attachment';
   expiresInSeconds?: number;
 }): Promise<string> {
   const client = getR2Client();
   const safeName = sanitizeFilename(params.filename);
+  const disposition = params.disposition === 'attachment' ? 'attachment' : 'inline';
   const command = new GetObjectCommand({
     Bucket: getR2BucketName(),
     Key: params.key,
-    ResponseContentDisposition: `inline; filename="${safeName}"`,
+    ResponseContentDisposition: `${disposition}; filename="${safeName}"`,
   });
 
   return getSignedUrl(client, command, {

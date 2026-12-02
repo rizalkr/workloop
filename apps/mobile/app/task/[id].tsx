@@ -3,6 +3,7 @@ import {
   TASK_PRIORITY_LABELS,
   TASK_STATUS_LABELS,
   TASK_STATUSES,
+  type AttachmentDto,
   type TaskDetailDto,
   type TaskStatus,
 } from '@workloop/shared';
@@ -19,9 +20,27 @@ import {
   Text,
   View,
 } from 'react-native';
+import {
+  ImagePreviewModal,
+  type ImagePreviewItem,
+} from '../../src/components/image-preview-modal';
+import { InAppCameraModal } from '../../src/components/in-app-camera-modal';
 import { useAuth } from '../../src/context/auth-context';
 import { useTasks } from '../../src/context/tasks-context';
-import { uploadAssetToR2, type UploadStage } from '../../src/lib/r2-upload';
+import {
+  subscribeRecoveredUpload,
+  takeRecoveredUpload,
+} from '../../src/lib/pending-upload';
+import {
+  clearPendingPickerTarget,
+  persistPendingPickerTarget,
+} from '../../src/lib/pending-upload-runtime';
+import {
+  isPreviewableImageMime,
+  uploadAssetToR2,
+  type PickedUploadAsset,
+  type UploadStage,
+} from '../../src/lib/r2-upload';
 import { formatDueLabel } from '../../src/lib/task-groups';
 import {
   getPriorityColor,
@@ -80,6 +99,8 @@ export default function TaskDetailScreen() {
   const [selectedRoundId, setSelectedRoundId] = useState<string | null>(targetRoundId ?? null);
   const [uploadStage, setUploadStage] = useState<UploadStage | null>(null);
   const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<ImagePreviewItem | null>(null);
 
   useEffect(() => {
     hasAutoScrolledRef.current = false;
@@ -210,85 +231,153 @@ export default function TaskDetailScreen() {
     }
   }
 
-  async function handlePickAndUpload(source: 'gallery' | 'camera') {
+  const runAssetUpload = useCallback(
+    async (
+      targetTaskId: string,
+      targetRoundId: string | null,
+      asset: PickedUploadAsset,
+    ) => {
+      setError(null);
+      setUploadSuccess(null);
+
+      try {
+        const confirmed = await uploadAssetToR2({
+          taskId: targetTaskId,
+          revisionRoundId: targetRoundId,
+          asset,
+          api: client.attachments,
+          onStageChange: setUploadStage,
+        });
+
+        setDetail((prev) => {
+          if (!prev || prev.id !== targetTaskId) return prev;
+          const nextAttachments = prev.attachments.some((item) => item.id === confirmed.id)
+            ? prev.attachments
+            : [...prev.attachments, confirmed];
+          return {
+            ...prev,
+            attachments: nextAttachments,
+          };
+        });
+        setUploadSuccess(`Uploaded ${confirmed.originalFilename}`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to upload attachment');
+      } finally {
+        setUploadStage(null);
+      }
+    },
+    [client.attachments],
+  );
+
+  useEffect(() => {
+    const detailId = detail?.id;
+    if (!detailId || uploadStage !== null) {
+      return;
+    }
+
+    const consumeRecovered = () => {
+      const recovered = takeRecoveredUpload(detailId);
+      if (!recovered) return;
+
+      if (recovered.kind === 'error') {
+        setError(recovered.message);
+        return;
+      }
+
+      if (recovered.revisionRoundId) {
+        setSelectedRoundId(recovered.revisionRoundId);
+      }
+      void runAssetUpload(detailId, recovered.revisionRoundId, recovered.asset);
+    };
+
+    consumeRecovered();
+    return subscribeRecoveredUpload(consumeRecovered);
+  }, [detail?.id, runAssetUpload, uploadStage]);
+
+  async function handlePickFromGallery() {
     if (!detail || uploadStage !== null) return;
     setError(null);
     setUploadSuccess(null);
 
     try {
-      const permission =
-        source === 'camera'
-          ? await ImagePicker.requestCameraPermissionsAsync()
-          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
-        setError(
-          source === 'camera'
-            ? 'Camera permission is required to capture and upload photos.'
-            : 'Gallery permission is required to choose photos for upload.',
-        );
+        setError('Gallery permission is required to choose photos for upload.');
         return;
       }
 
-      const pickerResult =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync({
-              mediaTypes: ['images'],
-              quality: 0.9,
-              allowsMultipleSelection: false,
-            })
-          : await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
-              quality: 0.9,
-              allowsMultipleSelection: false,
-            });
+      await persistPendingPickerTarget({
+        taskId: detail.id,
+        revisionRoundId: selectedRoundId,
+      });
+
+      const pickerResult = await (async () => {
+        try {
+          return await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.9,
+            allowsMultipleSelection: false,
+          });
+        } finally {
+          await clearPendingPickerTarget();
+        }
+      })();
 
       if (pickerResult.canceled || !pickerResult.assets?.[0]) {
         return;
       }
 
       const asset = pickerResult.assets[0];
-      const confirmed = await uploadAssetToR2({
-        taskId: detail.id,
-        revisionRoundId: selectedRoundId,
-        asset: {
-          uri: asset.uri,
-          fileName: asset.fileName ?? null,
-          mimeType: asset.mimeType ?? null,
-          fileSize: asset.fileSize ?? null,
-        },
-        api: client.attachments,
-        onStageChange: setUploadStage,
+      await runAssetUpload(detail.id, selectedRoundId, {
+        uri: asset.uri,
+        fileName: asset.fileName ?? null,
+        mimeType: asset.mimeType ?? null,
+        fileSize: asset.fileSize ?? null,
       });
-
-      setDetail((prev) => {
-        if (!prev) return prev;
-        const nextAttachments = prev.attachments.some((item) => item.id === confirmed.id)
-          ? prev.attachments
-          : [...prev.attachments, confirmed];
-        return {
-          ...prev,
-          attachments: nextAttachments,
-        };
-      });
-      setUploadSuccess(`Uploaded ${confirmed.originalFilename}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to upload attachment');
-    } finally {
-      setUploadStage(null);
     }
   }
 
-  async function handleOpenAttachment(attachmentId: string) {
+  function handleOpenCamera() {
+    if (!detail || uploadStage !== null) return;
+    setError(null);
+    setUploadSuccess(null);
+    setCameraOpen(true);
+  }
+
+  function handleCameraCapture(asset: PickedUploadAsset) {
+    setCameraOpen(false);
+    if (!detail || uploadStage !== null) return;
+    void runAssetUpload(detail.id, selectedRoundId, asset);
+  }
+
+  async function handleOpenAttachment(attachment: AttachmentDto) {
     if (downloadingAttachmentId) return;
-    setDownloadingAttachmentId(attachmentId);
+    setDownloadingAttachmentId(attachment.id);
     setError(null);
 
     try {
-      const { downloadUrl } = await client.attachments.presignDownload(attachmentId);
+      const { downloadUrl, fileDownloadUrl } = await client.attachments.presignDownload(
+        attachment.id,
+      );
       if (!isSafeHttpUrl(downloadUrl)) {
         throw new Error('Unsafe attachment download URL');
       }
+      const safeFileDownloadUrl =
+        fileDownloadUrl && isSafeHttpUrl(fileDownloadUrl) ? fileDownloadUrl : downloadUrl;
+
+      if (isPreviewableImageMime(attachment.mimeType)) {
+        setPreviewAttachment({
+          filename: attachment.originalFilename,
+          sizeBytes: attachment.sizeBytes,
+          previewUrl: downloadUrl,
+          downloadUrl: safeFileDownloadUrl,
+        });
+        return;
+      }
+
       await Linking.openURL(downloadUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to open attachment');
@@ -328,6 +417,7 @@ export default function TaskDetailScreen() {
   const due = formatDueLabel(detail.dueAt);
 
   return (
+    <>
     <ScrollView
       ref={scrollViewRef}
       style={{ backgroundColor: colors.bg }}
@@ -687,7 +777,7 @@ export default function TaskDetailScreen() {
 
         <View style={styles.uploadActionRow}>
           <Pressable
-            onPress={() => void handlePickAndUpload('gallery')}
+            onPress={() => void handlePickFromGallery()}
             disabled={isUploading}
             accessibilityRole="button"
             style={({ pressed }) => [
@@ -704,7 +794,7 @@ export default function TaskDetailScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => void handlePickAndUpload('camera')}
+            onPress={handleOpenCamera}
             disabled={isUploading}
             accessibilityRole="button"
             style={({ pressed }) => [
@@ -737,10 +827,11 @@ export default function TaskDetailScreen() {
         ) : (
           detail.attachments.map((attachment) => {
             const isOpening = downloadingAttachmentId === attachment.id;
+            const isImage = isPreviewableImageMime(attachment.mimeType);
             return (
               <Pressable
                 key={attachment.id}
-                onPress={() => void handleOpenAttachment(attachment.id)}
+                onPress={() => void handleOpenAttachment(attachment)}
                 disabled={Boolean(downloadingAttachmentId)}
                 style={({ pressed }) => [
                   styles.attachmentRow,
@@ -748,11 +839,7 @@ export default function TaskDetailScreen() {
                 ]}
               >
                 <Ionicons
-                  name={
-                    attachment.mimeType.startsWith('image/')
-                      ? 'image-outline'
-                      : 'document-outline'
-                  }
+                  name={isImage ? 'image-outline' : 'document-outline'}
                   size={16}
                   color={colors.accentText}
                 />
@@ -765,7 +852,11 @@ export default function TaskDetailScreen() {
                 {isOpening ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
-                  <Ionicons name="open-outline" size={14} color={colors.muted} />
+                  <Ionicons
+                    name={isImage ? 'eye-outline' : 'open-outline'}
+                    size={14}
+                    color={colors.muted}
+                  />
                 )}
               </Pressable>
             );
@@ -773,6 +864,18 @@ export default function TaskDetailScreen() {
         )}
       </View>
     </ScrollView>
+
+    <InAppCameraModal
+      visible={cameraOpen}
+      onClose={() => setCameraOpen(false)}
+      onCapture={handleCameraCapture}
+    />
+
+    <ImagePreviewModal
+      item={previewAttachment}
+      onClose={() => setPreviewAttachment(null)}
+    />
+    </>
   );
 }
 

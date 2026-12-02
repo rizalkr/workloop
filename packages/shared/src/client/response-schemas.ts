@@ -195,6 +195,7 @@ export const presignUploadResponseSchema = z.object({
 export const presignDownloadResponseSchema = z.object({
   id: idSchema,
   downloadUrl: z.string().url(),
+  fileDownloadUrl: z.string().url().optional(),
   expiresInSeconds: z.number().int().positive(),
 });
 

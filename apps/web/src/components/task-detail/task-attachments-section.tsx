@@ -1,8 +1,10 @@
 'use client';
 
-import type { TaskDetailDto } from '@workloop/shared';
-import { FileText, Paperclip, Trash2 } from 'lucide-react';
-import type { Dispatch, SetStateAction } from 'react';
+import type { AttachmentDto, TaskDetailDto } from '@workloop/shared';
+import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2 } from 'lucide-react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
+import { ImagePreviewModal, type ImagePreviewModalItem } from '../image-preview-modal';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../keyboard-provider';
 import { useLocale } from '../locale-provider';
 import { formatDateShort, formatDateTimeFull } from '../task-badges';
 import { useWorkspace } from '../workspace-context';
@@ -19,16 +21,40 @@ export function TaskAttachmentsSection({
   onError,
 }: TaskAttachmentsSectionProps) {
   const { t, dateLocale } = useLocale();
-  const { deleteAttachment, getAttachmentDownloadUrl } = useWorkspace();
+  const { deleteAttachment, getAttachmentPresign } = useWorkspace();
+  const [preview, setPreview] = useState<ImagePreviewModalItem | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+
+  useEscapeLayer(
+    'task-attachment-image-preview',
+    Boolean(preview),
+    ESCAPE_PRIORITY.MODAL,
+    () => setPreview(null),
+  );
 
   if (detail.attachments.length === 0) return null;
 
-  async function handleOpenAttachment(attachmentId: string) {
+  async function handleOpenAttachment(att: AttachmentDto) {
+    if (openingId) return;
+    setOpeningId(att.id);
+    onError(null);
     try {
-      const url = await getAttachmentDownloadUrl(attachmentId);
-      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      const urls = await getAttachmentPresign(att.id);
+      if (!urls) return;
+      if (att.mimeType.toLowerCase().startsWith('image/')) {
+        setPreview({
+          url: urls.downloadUrl,
+          downloadUrl: urls.fileDownloadUrl,
+          filename: att.originalFilename,
+          sizeBytes: att.sizeBytes,
+        });
+      } else {
+        window.open(urls.downloadUrl, '_blank', 'noopener,noreferrer');
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : t.taskDetail.errOpenAttachment);
+    } finally {
+      setOpeningId(null);
     }
   }
 
@@ -59,43 +85,62 @@ export function TaskAttachmentsSection({
         {t.taskDetail.attachmentsHeading(detail.attachments.length)}
       </h3>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {detail.attachments.map((att) => (
-          <div
-            key={att.id}
-            className="flex items-center justify-between rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs hover:border-indigo-500/50"
-          >
-            <button
-              type="button"
-              onClick={() => void handleOpenAttachment(att.id)}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--wl-text)]"
+        {detail.attachments.map((att) => {
+          const isImage = att.mimeType.toLowerCase().startsWith('image/');
+          const isOpening = openingId === att.id;
+          return (
+            <div
+              key={att.id}
+              className="flex items-center justify-between rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-xs hover:border-indigo-500/50"
             >
-              <FileText className="size-3.5 shrink-0 text-indigo-500" />
-              <span className="truncate">{att.originalFilename}</span>
-            </button>
-            <div className="ml-2 flex shrink-0 items-center gap-2">
-              <span className="mono-num text-[10px] text-[var(--wl-muted)]">
-                {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
-              </span>
-              {formatDateShort(att.createdAt, dateLocale) && (
-                <span
-                  title={formatDateTimeFull(att.createdAt, dateLocale) ?? undefined}
-                  className="mono-num text-[10px] text-[var(--wl-muted)]"
-                >
-                  {formatDateShort(att.createdAt, dateLocale)}
-                </span>
-              )}
               <button
                 type="button"
-                onClick={() => void handleDeleteAttachment(att.id)}
-                aria-label={`${t.common.delete} ${att.originalFilename}`}
-                className="text-[var(--wl-muted)] hover:text-red-500"
+                onClick={() => void handleOpenAttachment(att)}
+                disabled={Boolean(openingId)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left text-[var(--wl-text)]"
               >
-                <Trash2 className="size-3" />
+                {isOpening ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-indigo-500" />
+                ) : isImage ? (
+                  <ImageIcon className="size-3.5 shrink-0 text-indigo-500" />
+                ) : (
+                  <FileText className="size-3.5 shrink-0 text-indigo-500" />
+                )}
+                <span className="truncate">{att.originalFilename}</span>
               </button>
+              <div className="ml-2 flex shrink-0 items-center gap-2">
+                <span className="mono-num text-[10px] text-[var(--wl-muted)]">
+                  {Math.max(1, Math.round(att.sizeBytes / 1024))} KB
+                </span>
+                {formatDateShort(att.createdAt, dateLocale) && (
+                  <span
+                    title={formatDateTimeFull(att.createdAt, dateLocale) ?? undefined}
+                    className="mono-num text-[10px] text-[var(--wl-muted)]"
+                  >
+                    {formatDateShort(att.createdAt, dateLocale)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteAttachment(att.id)}
+                  aria-label={`${t.common.delete} ${att.originalFilename}`}
+                  className="text-[var(--wl-muted)] hover:text-red-500"
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      <ImagePreviewModal
+        item={preview}
+        closeAriaLabel={t.publicShare.closeLightboxAria}
+        downloadLabel={t.common.download}
+        loadErrorLabel={t.common.imageLoadFailed}
+        onClose={() => setPreview(null)}
+      />
     </section>
   );
 }

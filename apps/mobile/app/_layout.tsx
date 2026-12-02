@@ -13,6 +13,8 @@ import {
   resolveNotificationDeepLink,
   type MobileDeepLinkTarget,
 } from '../src/lib/deep-links';
+import type { RecoveredUpload } from '../src/lib/pending-upload';
+import { checkAndQueuePendingPickerUpload } from '../src/lib/pending-upload-runtime';
 import { configureForegroundNotifications } from '../src/lib/push-runtime';
 import { useThemeColors } from '../src/theme/colors';
 
@@ -25,7 +27,22 @@ function AuthGate() {
   const onLoginScreen = segments[0] === 'login';
 
   const [pendingTarget, setPendingTarget] = useState<MobileDeepLinkTarget | null>(null);
+  const [pendingRecoveredUpload, setPendingRecoveredUpload] = useState<RecoveredUpload | null>(null);
   const handledResponseIdsRef = useRef<Set<string>>(new Set());
+  const checkedPendingUploadRef = useRef(false);
+
+  useEffect(() => {
+    if (checkedPendingUploadRef.current) return;
+    checkedPendingUploadRef.current = true;
+
+    void checkAndQueuePendingPickerUpload()
+      .then((recovered) => {
+        if (recovered) {
+          setPendingRecoveredUpload(recovered);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     function handleNotificationResponse(response: Notifications.NotificationResponse | null) {
@@ -97,6 +114,25 @@ function AuthGate() {
       router.replace('/' as never);
     }
   }, [client, loading, onLoginScreen, pendingTarget, session]);
+
+  useEffect(() => {
+    if (!pendingRecoveredUpload || loading || !session || onLoginScreen) {
+      return;
+    }
+
+    const recovered = pendingRecoveredUpload;
+    setPendingRecoveredUpload(null);
+
+    if (segments[0] !== 'task') {
+      router.push(
+        buildExpoRouterHref({
+          kind: 'task',
+          taskId: recovered.taskId,
+          ...(recovered.revisionRoundId ? { roundId: recovered.revisionRoundId } : {}),
+        }) as never,
+      );
+    }
+  }, [loading, onLoginScreen, pendingRecoveredUpload, segments, session]);
 
   if (loading) {
     return (

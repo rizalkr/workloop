@@ -46,15 +46,25 @@ export async function GET(
     return fail('NOT_FOUND', 'Attachment not found', 404);
   }
 
-  const downloadUrl = await createPresignedDownloadUrl({
-    key: record.r2Key,
-    filename: record.originalFilename,
-    expiresInSeconds: 900,
-  });
+  const [downloadUrl, fileDownloadUrl] = await Promise.all([
+    createPresignedDownloadUrl({
+      key: record.r2Key,
+      filename: record.originalFilename,
+      disposition: 'inline',
+      expiresInSeconds: 900,
+    }),
+    createPresignedDownloadUrl({
+      key: record.r2Key,
+      filename: record.originalFilename,
+      disposition: 'attachment',
+      expiresInSeconds: 900,
+    }),
+  ]);
 
   return ok({
     id: record.id,
     downloadUrl,
+    fileDownloadUrl,
     expiresInSeconds: 900,
   });
 }

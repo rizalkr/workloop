@@ -9,6 +9,7 @@ import type {
 import { useCallback, useMemo, type MutableRefObject } from 'react';
 import {
   requestJson,
+  type AttachmentPresignUrls,
   type DetailsCacheUpdater,
   type WorkspaceMode,
 } from './workspace-helpers';
@@ -34,6 +35,7 @@ export function useWorkspaceTaskExtrasActions({
         throw new Error('Configure Supabase and Cloudflare R2 in .env.local to upload files');
       }
 
+      const mimeType = file.type || 'application/octet-stream';
       const presign = await requestJson<{ attachmentId: string; uploadUrl: string }>(
         '/api/v1/attachments/presign-upload',
         {
@@ -42,19 +44,24 @@ export function useWorkspaceTaskExtrasActions({
             taskId,
             revisionRoundId: revisionRoundId ?? null,
             filename: file.name,
-            mimeType: file.type,
+            mimeType,
             sizeBytes: file.size,
           },
         },
       );
 
-      const putRes = await fetch(presign.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type },
-        body: file,
-      });
-      if (!putRes.ok) {
+      let putRes: Response;
+      try {
+        putRes = await fetch(presign.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': mimeType },
+          body: file,
+        });
+      } catch {
         throw new Error('Direct upload to Cloudflare R2 failed (check bucket CORS settings)');
+      }
+      if (!putRes.ok) {
+        throw new Error(`Direct upload to Cloudflare R2 failed (HTTP ${putRes.status})`);
       }
 
       const uploaded = await requestJson<AttachmentDto>(
@@ -122,15 +129,26 @@ export function useWorkspaceTaskExtrasActions({
     [detailsCacheRef, mode, setDetailsCache],
   );
 
-  const getAttachmentDownloadUrl = useCallback(
-    async (attachmentId: string): Promise<string | null> => {
+  const getAttachmentPresign = useCallback(
+    async (attachmentId: string): Promise<AttachmentPresignUrls | null> => {
       if (mode === 'preview') return null;
-      const data = await requestJson<{ downloadUrl: string }>(
+      const data = await requestJson<{ downloadUrl: string; fileDownloadUrl?: string }>(
         `/api/v1/attachments/${attachmentId}/presign-download`,
       );
-      return data.downloadUrl;
+      return {
+        downloadUrl: data.downloadUrl,
+        fileDownloadUrl: data.fileDownloadUrl ?? data.downloadUrl,
+      };
     },
     [mode],
+  );
+
+  const getAttachmentDownloadUrl = useCallback(
+    async (attachmentId: string): Promise<string | null> => {
+      const presigned = await getAttachmentPresign(attachmentId);
+      return presigned?.downloadUrl ?? null;
+    },
+    [getAttachmentPresign],
   );
 
   const createTaskReminder = useCallback(
@@ -211,6 +229,7 @@ export function useWorkspaceTaskExtrasActions({
       uploadTaskAttachment,
       deleteAttachment,
       getAttachmentDownloadUrl,
+      getAttachmentPresign,
       createTaskReminder,
       deleteTaskReminder,
     }),
@@ -218,6 +237,7 @@ export function useWorkspaceTaskExtrasActions({
       uploadTaskAttachment,
       deleteAttachment,
       getAttachmentDownloadUrl,
+      getAttachmentPresign,
       createTaskReminder,
       deleteTaskReminder,
     ],

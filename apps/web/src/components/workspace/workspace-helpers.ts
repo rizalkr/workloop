@@ -31,6 +31,11 @@ export type DetailsCacheUpdater = (
   updater: (prev: Record<string, TaskDetailDto>) => Record<string, TaskDetailDto>,
 ) => void;
 
+export interface AttachmentPresignUrls {
+  downloadUrl: string;
+  fileDownloadUrl: string;
+}
+
 export interface WorkspaceContextValue {
   mode: WorkspaceMode;
   userEmail: string | null;
@@ -131,6 +136,7 @@ export interface WorkspaceContextValue {
   ) => Promise<TaskDetailDto | null>;
   deleteAttachment: (taskId: string, attachmentId: string) => Promise<TaskDetailDto | null>;
   getAttachmentDownloadUrl: (attachmentId: string) => Promise<string | null>;
+  getAttachmentPresign: (attachmentId: string) => Promise<AttachmentPresignUrls | null>;
   createTaskReminder: (taskId: string, input: CreateTaskReminderInput) => Promise<TaskReminderDto | null>;
   deleteTaskReminder: (taskId: string, reminderId: string) => Promise<TaskDetailDto | null>;
   createRecurringRule: (input: CreateRecurringRuleInput) => Promise<RecurringRuleDto | null>;

@@ -2,24 +2,48 @@
   "expo": {
     "name": "Workloop",
     "slug": "workloop-mobile",
+    "owner": "rizalkurnia",
     "scheme": "workloop",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/adaptive-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#4F46E5"
+    },
     "android": {
-      "package": "id.my.workloop.mobile",
+      "package": "com.workloop.android",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#4F46E5"
       },
-      "permissions": ["POST_NOTIFICATIONS", "CAMERA", "READ_MEDIA_IMAGES"],
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ],
       "intentFilters": [
         {
           "action": "VIEW",
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": [
-            { "scheme": "workloop", "host": "task" },
-            { "scheme": "workloop", "host": "tasks" },
-            { "scheme": "workloop", "host": "today" }
+            {
+              "scheme": "workloop",
+              "host": "task"
+            },
+            {
+              "scheme": "workloop",
+              "host": "tasks"
+            },
+            {
+              "scheme": "workloop",
+              "host": "today"
+            }
           ]
         }
       ]
@@ -30,6 +54,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
           "color": "#4F46E5",
           "defaultChannel": "workloop_default"
         }
@@ -40,10 +65,27 @@
           "photosPermission": "Allow Workloop to attach photos from your gallery to tasks.",
           "cameraPermission": "Allow Workloop to capture photos and attach them to tasks."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Workloop to capture photos and attach them to tasks.",
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {
       "typedRoutes": false
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "a95a7904-1099-46cd-a45d-10003578f5f8"
+      }
     }
   }
 }

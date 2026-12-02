@@ -10,17 +10,18 @@ import {
   CheckCircle2,
   ExternalLink,
   FileText,
+  Image as ImageIcon,
   Layers,
   Lock,
   Plus,
   RotateCcw,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { cn } from '@/lib/cn';
 import { triggerFormSubmitOnModEnter } from '@/lib/keyboard';
+import { ImagePreviewModal, type ImagePreviewModalItem } from './image-preview-modal';
 import { useLocale } from './locale-provider';
 import {
   formatDateShort,
@@ -63,12 +64,7 @@ export function PublicReviewShare({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [lightbox, setLightbox] = useState<{
-    url: string;
-    filename: string;
-    mimeType: string;
-  } | null>(null);
-  const backdropMouseDownRef = useRef(false);
+  const [lightbox, setLightbox] = useState<ImagePreviewModalItem | null>(null);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -145,8 +141,14 @@ export function PublicReviewShare({ token }: { token: string }) {
         throw new Error(json?.error?.message ?? t.publicShare.errFetchPreview);
       }
       const url = json.data.downloadUrl as string;
-      if (att.mimeType.startsWith('image/')) {
-        setLightbox({ url, filename: att.originalFilename, mimeType: att.mimeType });
+      const fileDownloadUrl = (json.data.fileDownloadUrl as string | undefined) ?? url;
+      if (att.mimeType.toLowerCase().startsWith('image/')) {
+        setLightbox({
+          url,
+          downloadUrl: fileDownloadUrl,
+          filename: att.originalFilename,
+          sizeBytes: att.sizeBytes,
+        });
       } else {
         window.open(url, '_blank', 'noopener,noreferrer');
       }
@@ -400,7 +402,11 @@ export function PublicReviewShare({ token }: { token: string }) {
                       className="flex items-center justify-between rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-2 text-left text-xs hover:border-indigo-500/50"
                     >
                       <span className="flex items-center gap-2 truncate text-[var(--wl-text)]">
-                        <FileText className="size-3.5 shrink-0 text-indigo-500" />
+                        {att.mimeType.toLowerCase().startsWith('image/') ? (
+                          <ImageIcon className="size-3.5 shrink-0 text-indigo-500" />
+                        ) : (
+                          <FileText className="size-3.5 shrink-0 text-indigo-500" />
+                        )}
                         <span className="truncate">{att.originalFilename}</span>
                       </span>
                       <span className="mono-num ml-2 flex shrink-0 items-center gap-2 text-[10px] text-[var(--wl-muted)]">
@@ -621,47 +627,13 @@ export function PublicReviewShare({ token }: { token: string }) {
         ) : null}
       </div>
 
-      {lightbox && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t.publicShare.openPreview}
-          onMouseDown={(e) => {
-            backdropMouseDownRef.current = e.target === e.currentTarget;
-          }}
-          onClick={(e) => {
-            if (backdropMouseDownRef.current && e.target === e.currentTarget) {
-              setLightbox(null);
-            }
-            backdropMouseDownRef.current = false;
-          }}
-        >
-          <div className="max-h-[90vh] max-w-4xl overflow-hidden rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--wl-border)] px-4 py-2.5">
-              <span className="truncate text-xs font-medium text-[var(--wl-text)]">
-                {lightbox.filename}
-              </span>
-              <button
-                type="button"
-                onClick={() => setLightbox(null)}
-                aria-label={t.publicShare.closeLightboxAria}
-                className="rounded p-1 text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <div className="max-h-[80vh] overflow-auto p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={lightbox.url}
-                alt={lightbox.filename}
-                className="max-h-[75vh] w-auto rounded object-contain"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      <ImagePreviewModal
+        item={lightbox}
+        closeAriaLabel={t.publicShare.closeLightboxAria}
+        downloadLabel={t.common.download}
+        loadErrorLabel={t.common.imageLoadFailed}
+        onClose={() => setLightbox(null)}
+      />
     </div>
   );
 }

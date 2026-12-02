@@ -66,6 +66,8 @@ export const en = {
     languageIndonesian: 'Bahasa Indonesia (ID)',
     languageEnglish: 'English (EN)',
     switchLanguage: 'Switch language',
+    download: 'Download',
+    imageLoadFailed: 'Failed to load image preview.',
   },
   status: {
     backlog: 'Backlog',
@@ -875,6 +877,8 @@ export const id: Messages = {
     languageIndonesian: 'Bahasa Indonesia (ID)',
     languageEnglish: 'English (EN)',
     switchLanguage: 'Ganti bahasa',
+    download: 'Unduh',
+    imageLoadFailed: 'Gagal memuat pratinjau gambar.',
   },
   status: {
     backlog: 'Backlog',

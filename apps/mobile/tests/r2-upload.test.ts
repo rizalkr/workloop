@@ -3,6 +3,7 @@ import test from 'node:test';
 import { MAX_ATTACHMENT_SIZE_BYTES, type AttachmentDto } from '@workloop/shared';
 import {
   inferMimeType,
+  isPreviewableImageMime,
   normalizeUploadFilename,
   uploadAssetToR2,
   validateUploadMetadata,
@@ -194,4 +195,14 @@ test('uploadAssetToR2 aborts before confirm when R2 PUT returns non-2xx', async 
     /Direct R2 upload failed \(HTTP 403\)/,
   );
   assert.equal(confirmCalled, false);
+});
+
+test('isPreviewableImageMime identifies image attachments accurately', () => {
+  assert.equal(isPreviewableImageMime('image/png'), true);
+  assert.equal(isPreviewableImageMime('IMAGE/JPEG; charset=utf-8'), true);
+  assert.equal(isPreviewableImageMime('image/webp'), true);
+  assert.equal(isPreviewableImageMime('application/pdf'), false);
+  assert.equal(isPreviewableImageMime('text/csv'), false);
+  assert.equal(isPreviewableImageMime(null), false);
+  assert.equal(isPreviewableImageMime(undefined), false);
 });
