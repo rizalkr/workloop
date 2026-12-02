@@ -1,7 +1,7 @@
 'use client';
 
 import { formatProjectCategory } from '@workloop/shared';
-import { Archive, ArchiveRestore, FolderKanban, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, FolderKanban, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useKeyboard } from '@/components/keyboard-provider';
@@ -9,32 +9,143 @@ import { useLocale } from '@/components/locale-provider';
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
+type ArchiveFilter = 'active' | 'archived' | 'all';
+type ProjectConditionFilter = '' | 'has_open' | 'has_revisions' | 'has_overdue' | 'completed';
+type ProjectSort = 'default' | 'name_asc' | 'open_desc' | 'revisions_desc' | 'progress_desc' | 'progress_asc';
+
+interface ProjectStats {
+  openCount: number;
+  doneCount: number;
+  revisionCount: number;
+  overdueCount: number;
+  totalCount: number;
+  progressPct: number;
+}
+
 export default function ProjectsPage() {
   const { projects, tasks, openNewProject, openEditProject, updateProject, deleteProject } =
     useWorkspace();
   const { t } = useLocale();
   const { singleKeyEnabled } = useKeyboard();
 
-  const [filter, setFilter] = useState<'active' | 'archived'>('active');
+  const [filter, setFilter] = useState<ArchiveFilter>('active');
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [conditionFilter, setConditionFilter] = useState<ProjectConditionFilter>('');
+  const [sortBy, setSortBy] = useState<ProjectSort>('default');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const activeCount = useMemo(() => projects.filter((p) => !p.isArchived).length, [projects]);
   const archivedCount = useMemo(() => projects.filter((p) => p.isArchived).length, [projects]);
 
+  const projectStatsMap = useMemo(() => {
+    const nowMs = Date.now();
+    const map = new Map<string, ProjectStats>();
+    for (const project of projects) {
+      map.set(project.id, {
+        openCount: 0,
+        doneCount: 0,
+        revisionCount: 0,
+        overdueCount: 0,
+        totalCount: 0,
+        progressPct: 0,
+      });
+    }
+    for (const task of tasks) {
+      if (!task.projectId) continue;
+      const stats = map.get(task.projectId);
+      if (!stats) continue;
+      stats.totalCount += 1;
+      if (task.status === 'done') {
+        stats.doneCount += 1;
+      } else {
+        stats.openCount += 1;
+        if (task.status === 'revision_needed' || (task.openRevisionItemsCount ?? 0) > 0) {
+          stats.revisionCount += 1;
+        }
+        if (task.dueAt !== null && new Date(task.dueAt).getTime() < nowMs) {
+          stats.overdueCount += 1;
+        }
+      }
+    }
+    for (const stats of map.values()) {
+      stats.progressPct =
+        stats.totalCount > 0 ? Math.round((stats.doneCount / stats.totalCount) * 100) : 0;
+    }
+    return map;
+  }, [projects, tasks]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const project of projects) {
+      set.add(formatProjectCategory(project.category));
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [projects]);
+
+  const hasActiveFilters =
+    search !== '' || categoryFilter !== '' || conditionFilter !== '' || sortBy !== 'default';
+
+  function resetFilters() {
+    setSearch('');
+    setCategoryFilter('');
+    setConditionFilter('');
+    setSortBy('default');
+  }
+
   const filteredProjects = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return projects.filter((project) => {
+    const matches = projects.filter((project) => {
       if (filter === 'active' && project.isArchived) return false;
       if (filter === 'archived' && !project.isArchived) return false;
+
+      const formattedCategory = formatProjectCategory(project.category);
+      if (categoryFilter && formattedCategory !== categoryFilter) return false;
+
+      const stats = projectStatsMap.get(project.id);
+      if (conditionFilter) {
+        if (!stats) return false;
+        if (conditionFilter === 'has_open' && stats.openCount === 0) return false;
+        if (conditionFilter === 'has_revisions' && stats.revisionCount === 0) return false;
+        if (conditionFilter === 'has_overdue' && stats.overdueCount === 0) return false;
+        if (conditionFilter === 'completed' && (stats.totalCount === 0 || stats.openCount > 0)) {
+          return false;
+        }
+      }
+
       if (q) {
-        const hay = `${project.name} ${formatProjectCategory(project.category)}`.toLowerCase();
+        const hay = `${project.name} ${formattedCategory}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [projects, filter, search]);
+
+    if (sortBy === 'default') return matches;
+
+    return [...matches].sort((a, b) => {
+      const sa = projectStatsMap.get(a.id);
+      const sb = projectStatsMap.get(b.id);
+      if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+      if (sortBy === 'open_desc') {
+        const diff = (sb?.openCount ?? 0) - (sa?.openCount ?? 0);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'revisions_desc') {
+        const diff = (sb?.revisionCount ?? 0) - (sa?.revisionCount ?? 0);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'progress_desc') {
+        const diff = (sb?.progressPct ?? 0) - (sa?.progressPct ?? 0);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'progress_asc') {
+        const diff = (sa?.progressPct ?? 0) - (sb?.progressPct ?? 0);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      }
+      return 0;
+    });
+  }, [projects, filter, categoryFilter, conditionFilter, search, sortBy, projectStatsMap]);
 
   async function handleToggleArchive(projectId: string, currentlyArchived: boolean) {
     setBusyId(projectId);
@@ -89,7 +200,7 @@ export default function ProjectsPage() {
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-3">
         <div className="inline-flex rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-0.5">
           <button
             type="button"
@@ -115,24 +226,90 @@ export default function ProjectsPage() {
           >
             {t.projects.archivedTab(archivedCount)}
           </button>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={cn(
+              'rounded-md px-3 py-1 text-xs font-medium transition',
+              filter === 'all'
+                ? 'bg-[var(--wl-elevated)] text-[var(--wl-text)]'
+                : 'text-[var(--wl-muted)] hover:text-[var(--wl-text)]',
+            )}
+          >
+            {t.projects.allTab(projects.length)}
+          </button>
         </div>
 
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-[var(--wl-muted)]" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.projects.filterPlaceholder}
-            className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-8 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
-          />
-          {singleKeyEnabled && search === '' && (
-            <kbd
-              aria-hidden="true"
-              className="mono-num pointer-events-none absolute top-1.5 right-2 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]"
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-[var(--wl-muted)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.projects.filterPlaceholder}
+              className="w-full rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] py-1.5 pr-8 pl-8 text-xs text-[var(--wl-text)] outline-none focus:border-indigo-500"
+            />
+            {singleKeyEnabled && search === '' && (
+              <kbd
+                aria-hidden="true"
+                className="mono-num pointer-events-none absolute top-1.5 right-2 rounded border border-[var(--wl-border)] bg-[var(--wl-surface)] px-1 py-0.5 text-[10px] font-medium text-[var(--wl-muted)]"
+              >
+                /
+              </kbd>
+            )}
+          </div>
+
+          <select
+            aria-label={t.projects.allCategories}
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="">{t.projects.allCategories}</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t.projects.allConditions}
+            value={conditionFilter}
+            onChange={(e) => setConditionFilter(e.target.value as ProjectConditionFilter)}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="">{t.projects.allConditions}</option>
+            <option value="has_open">{t.projects.conditionHasOpen}</option>
+            <option value="has_revisions">{t.projects.conditionHasRevisions}</option>
+            <option value="has_overdue">{t.projects.conditionHasOverdue}</option>
+            <option value="completed">{t.projects.conditionCompleted}</option>
+          </select>
+
+          <select
+            aria-label={t.projects.sortLabel}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as ProjectSort)}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="default">{t.projects.sortDefault}</option>
+            <option value="name_asc">{t.projects.sortNameAsc}</option>
+            <option value="open_desc">{t.projects.sortOpenDesc}</option>
+            <option value="revisions_desc">{t.projects.sortRevisionsDesc}</option>
+            <option value="progress_desc">{t.projects.sortProgressDesc}</option>
+            <option value="progress_asc">{t.projects.sortProgressAsc}</option>
+          </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
             >
-              /
-            </kbd>
+              <X className="size-3.5" />
+              {t.common.clear}
+            </button>
           )}
         </div>
       </div>
@@ -153,21 +330,26 @@ export default function ProjectsPage() {
         </div>
       ) : filteredProjects.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--wl-border)] bg-[var(--wl-surface)] p-8 text-center text-xs text-[var(--wl-muted)]">
-          {t.projects.noMatchingFilter}
+          <p>{t.projects.noMatchingFilter}</p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-3 inline-flex items-center gap-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+            >
+              <X className="size-3.5" />
+              {t.common.clear}
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredProjects.map((project) => {
-            const projectTasks = tasks.filter((task) => task.projectId === project.id);
-            const openCount = projectTasks.filter((task) => task.status !== 'done').length;
-            const doneCount = projectTasks.filter((task) => task.status === 'done').length;
-            const revisionCount = projectTasks.filter(
-              (task) =>
-                task.status !== 'done' &&
-                (task.status === 'revision_needed' || (task.openRevisionItemsCount ?? 0) > 0),
-            ).length;
-            const totalCount = projectTasks.length;
-            const progressPct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+            const stats = projectStatsMap.get(project.id);
+            const openCount = stats?.openCount ?? 0;
+            const doneCount = stats?.doneCount ?? 0;
+            const revisionCount = stats?.revisionCount ?? 0;
+            const progressPct = stats?.progressPct ?? 0;
             const isBusy = busyId === project.id;
 
             return (

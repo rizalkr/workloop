@@ -22,6 +22,7 @@ import {
   Search,
   Share2,
   Trash2,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -39,6 +40,17 @@ import {
 import { useWorkspace } from '@/components/workspace-context';
 import { cn } from '@/lib/cn';
 
+type ProjectTaskStatusFilter = '' | 'open' | TaskStatus;
+type ProjectTaskQuickFilter = '' | 'overdue' | 'needs_revision';
+type ProjectTaskSort = 'default' | 'due_asc' | 'priority_desc' | 'created_desc';
+
+const PRIORITY_WEIGHT: Record<TaskPriority, number> = {
+  urgent: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -49,6 +61,7 @@ export default function ProjectDetailPage() {
   const {
     projects,
     tasks,
+    tags,
     shareLinks,
     openTask,
     openNewTask,
@@ -64,7 +77,11 @@ export default function ProjectDetailPage() {
 
   const [viewMode, setViewMode] = useState<'list' | 'board'>('list');
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ProjectTaskStatusFilter>('');
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | ''>('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [quickFilter, setQuickFilter] = useState<ProjectTaskQuickFilter>('');
+  const [sortBy, setSortBy] = useState<ProjectTaskSort>('default');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,17 +111,71 @@ export default function ProjectDetailPage() {
     [shareLinks, projectId],
   );
 
+  const hasActiveFilters =
+    search !== '' ||
+    statusFilter !== '' ||
+    priorityFilter !== '' ||
+    tagFilter !== '' ||
+    quickFilter !== '' ||
+    sortBy !== 'default';
+
+  function resetFilters() {
+    setSearch('');
+    setStatusFilter('');
+    setPriorityFilter('');
+    setTagFilter('');
+    setQuickFilter('');
+    setSortBy('default');
+  }
+
   const filteredTasks = useMemo(() => {
+    const now = Date.now();
     const q = search.trim().toLowerCase();
-    return projectTasks.filter((task) => {
+    const matches = projectTasks.filter((task) => {
+      if (statusFilter === 'open' && task.status === 'done') return false;
+      if (statusFilter !== '' && statusFilter !== 'open' && task.status !== statusFilter) {
+        return false;
+      }
+      if (quickFilter === 'overdue') {
+        if (task.status === 'done' || task.dueAt === null || new Date(task.dueAt).getTime() >= now) {
+          return false;
+        }
+      }
+      if (quickFilter === 'needs_revision') {
+        if (
+          task.status === 'done' ||
+          (task.status !== 'revision_needed' && (task.openRevisionItemsCount ?? 0) === 0)
+        ) {
+          return false;
+        }
+      }
       if (priorityFilter && task.priority !== priorityFilter) return false;
+      if (tagFilter && !task.tags.some((tag) => tag.id === tagFilter)) return false;
       if (q) {
         const hay = `${task.title} ${task.description ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [projectTasks, priorityFilter, search]);
+
+    if (sortBy === 'default') return matches;
+
+    return [...matches].sort((a, b) => {
+      if (sortBy === 'due_asc') {
+        if (a.dueAt === null && b.dueAt === null) return 0;
+        if (a.dueAt === null) return 1;
+        if (b.dueAt === null) return -1;
+        return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
+      }
+      if (sortBy === 'priority_desc') {
+        return PRIORITY_WEIGHT[b.priority] - PRIORITY_WEIGHT[a.priority];
+      }
+      if (sortBy === 'created_desc') {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      return 0;
+    });
+  }, [projectTasks, statusFilter, quickFilter, priorityFilter, tagFilter, search, sortBy]);
 
   if (!project) {
     return (
@@ -421,38 +492,110 @@ export default function ProjectDetailPage() {
 
       {/* Project Stat Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+        <button
+          type="button"
+          title={t.projects.filterByStatTooltip}
+          aria-pressed={statusFilter === 'open' && quickFilter === ''}
+          onClick={() => {
+            if (statusFilter === 'open' && quickFilter === '') {
+              setStatusFilter('');
+            } else {
+              setStatusFilter('open');
+              setQuickFilter('');
+            }
+          }}
+          className={cn(
+            'rounded-xl border bg-[var(--wl-surface)] p-4 text-left transition hover:border-indigo-500/40',
+            statusFilter === 'open' && quickFilter === ''
+              ? 'border-indigo-500 ring-1 ring-indigo-500/30'
+              : 'border-[var(--wl-border)]',
+          )}
+        >
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
             {t.projects.statOpen}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-[var(--wl-text)]">
             {openTasks.length}
           </p>
-        </div>
-        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+        </button>
+        <button
+          type="button"
+          title={t.projects.filterByStatTooltip}
+          aria-pressed={quickFilter === 'overdue'}
+          onClick={() => {
+            if (quickFilter === 'overdue') {
+              setQuickFilter('');
+            } else {
+              setQuickFilter('overdue');
+              setStatusFilter('');
+            }
+          }}
+          className={cn(
+            'rounded-xl border bg-[var(--wl-surface)] p-4 text-left transition hover:border-indigo-500/40',
+            quickFilter === 'overdue'
+              ? 'border-indigo-500 ring-1 ring-indigo-500/30'
+              : 'border-[var(--wl-border)]',
+          )}
+        >
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
             {t.projects.statOverdue}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-red-600 dark:text-red-400">
             {overdueCount}
           </p>
-        </div>
-        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+        </button>
+        <button
+          type="button"
+          title={t.projects.filterByStatTooltip}
+          aria-pressed={quickFilter === 'needs_revision'}
+          onClick={() => {
+            if (quickFilter === 'needs_revision') {
+              setQuickFilter('');
+            } else {
+              setQuickFilter('needs_revision');
+              setStatusFilter('');
+            }
+          }}
+          className={cn(
+            'rounded-xl border bg-[var(--wl-surface)] p-4 text-left transition hover:border-indigo-500/40',
+            quickFilter === 'needs_revision'
+              ? 'border-indigo-500 ring-1 ring-indigo-500/30'
+              : 'border-[var(--wl-border)]',
+          )}
+        >
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
             {t.projects.statNeedsRevision}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-400">
             {revisionCount}
           </p>
-        </div>
-        <div className="rounded-xl border border-[var(--wl-border)] bg-[var(--wl-surface)] p-4">
+        </button>
+        <button
+          type="button"
+          title={t.projects.filterByStatTooltip}
+          aria-pressed={statusFilter === 'done' && quickFilter === ''}
+          onClick={() => {
+            if (statusFilter === 'done' && quickFilter === '') {
+              setStatusFilter('');
+            } else {
+              setStatusFilter('done');
+              setQuickFilter('');
+            }
+          }}
+          className={cn(
+            'rounded-xl border bg-[var(--wl-surface)] p-4 text-left transition hover:border-indigo-500/40',
+            statusFilter === 'done' && quickFilter === ''
+              ? 'border-indigo-500 ring-1 ring-indigo-500/30'
+              : 'border-[var(--wl-border)]',
+          )}
+        >
           <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--wl-muted)]">
             {t.projects.statDone}
           </p>
           <p className="mono-num mt-1 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
             {doneCount}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Filters & View Toggle */}
@@ -478,6 +621,25 @@ export default function ProjectDetailPage() {
           </div>
 
           <select
+            aria-label={t.projects.allStatuses}
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as ProjectTaskStatusFilter);
+              setQuickFilter('');
+            }}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="">{t.projects.allStatuses}</option>
+            <option value="open">{t.projects.statusOpenOnly}</option>
+            {TASK_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {t.status[status]}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t.common.allPriorities}
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | '')}
             className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
@@ -489,6 +651,54 @@ export default function ProjectDetailPage() {
               </option>
             ))}
           </select>
+
+          <select
+            aria-label={t.common.allTags}
+            value={tagFilter}
+            onChange={(e) => setTagFilter(e.target.value)}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="">{t.common.allTags}</option>
+            {tags.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {tag.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t.projects.sortLabel}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as ProjectTaskSort)}
+            className="rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs text-[var(--wl-text)] outline-none"
+          >
+            <option value="default">{t.projects.sortDefault}</option>
+            <option value="due_asc">{t.projects.sortDueAsc}</option>
+            <option value="priority_desc">{t.projects.sortPriorityDesc}</option>
+            <option value="created_desc">{t.projects.sortCreatedDesc}</option>
+          </select>
+
+          {quickFilter !== '' && (
+            <button
+              type="button"
+              onClick={() => setQuickFilter('')}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300"
+            >
+              {quickFilter === 'overdue' ? t.projects.statOverdue : t.projects.statNeedsRevision}
+              <X className="size-3" />
+            </button>
+          )}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--wl-muted)] hover:bg-[var(--wl-elevated)] hover:text-[var(--wl-text)]"
+            >
+              <X className="size-3.5" />
+              {t.common.clear}
+            </button>
+          )}
         </div>
 
         <div className="inline-flex rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] p-0.5">
@@ -554,7 +764,17 @@ export default function ProjectDetailPage() {
               {filteredTasks.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-xs text-[var(--wl-muted)]">
-                    {t.projects.noTasksMatch}
+                    <p>{t.projects.noTasksMatch}</p>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        className="mt-3 inline-flex items-center gap-1 rounded-lg border border-[var(--wl-border)] bg-[var(--wl-bg)] px-3 py-1.5 text-xs font-medium text-[var(--wl-text)] hover:bg-[var(--wl-elevated)]"
+                      >
+                        <X className="size-3.5" />
+                        {t.common.clear}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
