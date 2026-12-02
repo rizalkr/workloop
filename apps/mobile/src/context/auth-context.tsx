@@ -3,6 +3,11 @@ import type { WorkloopClient } from '@workloop/shared/client';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { mobileApi } from '../lib/api';
 import { mobileEnv } from '../lib/env';
+import {
+  registerCurrentDevicePushToken,
+  revokeCurrentDevicePushToken,
+  subscribeToPushTokenRefresh,
+} from '../lib/push-runtime';
 import { getSupabaseClient } from '../lib/supabase';
 
 interface AuthContextValue {
@@ -51,6 +56,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const userId = session?.user?.id ?? null;
+
+  useEffect(() => {
+    if (!userId || !mobileEnv.isConfigured) {
+      return;
+    }
+
+    void registerCurrentDevicePushToken(mobileApi);
+    const unsubscribe = subscribeToPushTokenRefresh(mobileApi);
+    return () => {
+      unsubscribe();
+    };
+  }, [userId]);
+
   const signIn = useCallback(async (email: string, password: string) => {
     const supabase = getSupabaseClient();
     if (!supabase || !mobileEnv.isConfigured) {
@@ -68,6 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Revoke while Supabase JWT is still valid; never block sign-out if network/API fails.
+    await revokeCurrentDevicePushToken(mobileApi).catch(() => {});
+
     const supabase = getSupabaseClient();
     if (supabase) {
       await supabase.auth.signOut();

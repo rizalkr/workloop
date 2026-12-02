@@ -15,6 +15,9 @@ out/
 .env*.local
 !.env.example
 
+# Android / Firebase local credentials
+apps/mobile/google-services.json
+
 # OS & Logs
 .DS_Store
 *.log

@@ -10,9 +10,38 @@
       "package": "id.my.workloop.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#4F46E5"
-      }
+      },
+      "permissions": ["POST_NOTIFICATIONS", "CAMERA", "READ_MEDIA_IMAGES"],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "category": ["BROWSABLE", "DEFAULT"],
+          "data": [
+            { "scheme": "workloop", "host": "task" },
+            { "scheme": "workloop", "host": "tasks" },
+            { "scheme": "workloop", "host": "today" }
+          ]
+        }
+      ]
     },
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#4F46E5",
+          "defaultChannel": "workloop_default"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Workloop to attach photos from your gallery to tasks.",
+          "cameraPermission": "Allow Workloop to capture photos and attach them to tasks."
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": false
     }

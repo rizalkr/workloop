@@ -6,9 +6,10 @@ import {
   type TaskDetailDto,
   type TaskStatus,
 } from '@workloop/shared';
+import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -20,6 +21,7 @@ import {
 } from 'react-native';
 import { useAuth } from '../../src/context/auth-context';
 import { useTasks } from '../../src/context/tasks-context';
+import { uploadAssetToR2, type UploadStage } from '../../src/lib/r2-upload';
 import { formatDueLabel } from '../../src/lib/task-groups';
 import {
   getPriorityColor,
@@ -27,6 +29,11 @@ import {
   MONO_FONT,
   useThemeColors,
 } from '../../src/theme/colors';
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  if (!value) return undefined;
+  return Array.isArray(value) ? value[0] : value;
+}
 
 function isSafeHttpUrl(raw: string | null): raw is string {
   if (!raw) return false;
@@ -38,19 +45,67 @@ function isSafeHttpUrl(raw: string | null): raw is string {
   }
 }
 
+const UPLOAD_STAGE_LABELS: Record<UploadStage, string> = {
+  preparing: 'Preparing file...',
+  presigning: 'Requesting upload URL...',
+  uploading: 'Uploading to R2...',
+  confirming: 'Confirming upload...',
+};
+
 export default function TaskDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const taskId = Array.isArray(id) ? id[0] : id;
+  const params = useLocalSearchParams<{
+    id: string;
+    section?: string | string[];
+    roundId?: string | string[];
+  }>();
+  const taskId = firstParam(params.id);
+  const sectionParam = firstParam(params.section)?.toLowerCase();
+  const targetRoundId = firstParam(params.roundId);
+  const focusRevisions = sectionParam === 'revisions' || Boolean(targetRoundId);
 
   const colors = useThemeColors();
   const { client } = useAuth();
   const { markTaskStatus, patchLocalTask, updatingTaskIds } = useTasks();
 
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const revisionsCardYRef = useRef<number | null>(null);
+  const hasAutoScrolledRef = useRef(false);
+
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
+  const [selectedRoundId, setSelectedRoundId] = useState<string | null>(targetRoundId ?? null);
+  const [uploadStage, setUploadStage] = useState<UploadStage | null>(null);
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    hasAutoScrolledRef.current = false;
+    revisionsCardYRef.current = null;
+    setSelectedRoundId(targetRoundId ?? null);
+  }, [focusRevisions, targetRoundId, taskId]);
+
+  const tryScrollToRevisions = useCallback(() => {
+    if (
+      !focusRevisions ||
+      hasAutoScrolledRef.current ||
+      !detail ||
+      detail.revisionRounds.length === 0 ||
+      revisionsCardYRef.current === null
+    ) {
+      return;
+    }
+
+    hasAutoScrolledRef.current = true;
+    const targetY = Math.max(0, revisionsCardYRef.current - 12);
+    scrollViewRef.current?.scrollTo({ y: targetY, animated: true });
+  }, [detail, focusRevisions]);
+
+  useEffect(() => {
+    tryScrollToRevisions();
+  }, [tryScrollToRevisions]);
 
   const loadDetail = useCallback(
     async (isRefresh = false) => {
@@ -71,6 +126,9 @@ export default function TaskDetailScreen() {
         const fetched = await client.tasks.get(taskId);
         setDetail(fetched);
         patchLocalTask(fetched);
+        if (targetRoundId && fetched.revisionRounds.some((round) => round.id === targetRoundId)) {
+          setSelectedRoundId(targetRoundId);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load task');
       } finally {
@@ -78,12 +136,25 @@ export default function TaskDetailScreen() {
         setRefreshing(false);
       }
     },
-    [client, patchLocalTask, taskId],
+    [client, patchLocalTask, targetRoundId, taskId],
   );
 
   useEffect(() => {
     void loadDetail(false);
   }, [loadDetail]);
+
+  const highlightedRoundId = useMemo(() => {
+    if (!focusRevisions || !detail || detail.revisionRounds.length === 0) {
+      return null;
+    }
+    if (targetRoundId && detail.revisionRounds.some((round) => round.id === targetRoundId)) {
+      return targetRoundId;
+    }
+    const latest = detail.revisionRounds.reduce((best, current) =>
+      current.versionNumber > best.versionNumber ? current : best,
+    );
+    return latest.id;
+  }, [detail, focusRevisions, targetRoundId]);
 
   async function handleStatusChange(nextStatus: TaskStatus) {
     if (!detail || detail.status === nextStatus) return;
@@ -139,6 +210,93 @@ export default function TaskDetailScreen() {
     }
   }
 
+  async function handlePickAndUpload(source: 'gallery' | 'camera') {
+    if (!detail || uploadStage !== null) return;
+    setError(null);
+    setUploadSuccess(null);
+
+    try {
+      const permission =
+        source === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        setError(
+          source === 'camera'
+            ? 'Camera permission is required to capture and upload photos.'
+            : 'Gallery permission is required to choose photos for upload.',
+        );
+        return;
+      }
+
+      const pickerResult =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              quality: 0.9,
+              allowsMultipleSelection: false,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.9,
+              allowsMultipleSelection: false,
+            });
+
+      if (pickerResult.canceled || !pickerResult.assets?.[0]) {
+        return;
+      }
+
+      const asset = pickerResult.assets[0];
+      const confirmed = await uploadAssetToR2({
+        taskId: detail.id,
+        revisionRoundId: selectedRoundId,
+        asset: {
+          uri: asset.uri,
+          fileName: asset.fileName ?? null,
+          mimeType: asset.mimeType ?? null,
+          fileSize: asset.fileSize ?? null,
+        },
+        api: client.attachments,
+        onStageChange: setUploadStage,
+      });
+
+      setDetail((prev) => {
+        if (!prev) return prev;
+        const nextAttachments = prev.attachments.some((item) => item.id === confirmed.id)
+          ? prev.attachments
+          : [...prev.attachments, confirmed];
+        return {
+          ...prev,
+          attachments: nextAttachments,
+        };
+      });
+      setUploadSuccess(`Uploaded ${confirmed.originalFilename}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to upload attachment');
+    } finally {
+      setUploadStage(null);
+    }
+  }
+
+  async function handleOpenAttachment(attachmentId: string) {
+    if (downloadingAttachmentId) return;
+    setDownloadingAttachmentId(attachmentId);
+    setError(null);
+
+    try {
+      const { downloadUrl } = await client.attachments.presignDownload(attachmentId);
+      if (!isSafeHttpUrl(downloadUrl)) {
+        throw new Error('Unsafe attachment download URL');
+      }
+      await Linking.openURL(downloadUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to open attachment');
+    } finally {
+      setDownloadingAttachmentId(null);
+    }
+  }
+
   if (loading && !detail) {
     return (
       <View style={[styles.centerWrap, { backgroundColor: colors.bg }]}>
@@ -165,11 +323,13 @@ export default function TaskDetailScreen() {
 
   const isDone = detail.status === 'done';
   const isUpdatingStatus = Boolean(updatingTaskIds[detail.id]);
+  const isUploading = uploadStage !== null;
   const statusPalette = getStatusColors(detail.status, colors);
   const due = formatDueLabel(detail.dueAt);
 
   return (
     <ScrollView
+      ref={scrollViewRef}
       style={{ backgroundColor: colors.bg }}
       contentContainerStyle={styles.content}
       refreshControl={
@@ -188,6 +348,20 @@ export default function TaskDetailScreen() {
           ]}
         >
           <Text style={[styles.errorBannerText, { color: colors.danger }]}>{error}</Text>
+        </View>
+      ) : null}
+
+      {uploadSuccess ? (
+        <View
+          style={[
+            styles.successBanner,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+          ]}
+        >
+          <Ionicons name="checkmark-circle-outline" size={16} color={colors.accentText} />
+          <Text style={[styles.successBannerText, { color: colors.accentText }]}>
+            {uploadSuccess}
+          </Text>
         </View>
       ) : null}
 
@@ -332,109 +506,272 @@ export default function TaskDetailScreen() {
 
       {detail.revisionRounds.length > 0 && (
         <View
+          onLayout={(event) => {
+            revisionsCardYRef.current = event.nativeEvent.layout.y;
+            tryScrollToRevisions();
+          }}
           style={[
             styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: colors.surface,
+              borderColor: focusRevisions ? colors.accent : colors.border,
+            },
           ]}
         >
-          <Text style={[styles.cardHeading, { color: colors.text }]}>
-            Revision Rounds ({detail.revisionRounds.length})
-          </Text>
-
-          {detail.revisionRounds.map((round) => (
-            <View
-              key={round.id}
-              style={[styles.roundBox, { borderColor: colors.border, backgroundColor: colors.bg }]}
-            >
-              <View style={styles.roundHeader}>
-                <Text style={[styles.roundVersion, { color: colors.text }]}>
-                  v{round.versionNumber}
-                </Text>
-                <Text style={[styles.roundDecision, { color: colors.muted }]}>
-                  {round.decision.replace('_', ' ')}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[styles.cardHeading, { color: colors.text }]}>
+              Revision Rounds ({detail.revisionRounds.length})
+            </Text>
+            {focusRevisions ? (
+              <View style={[styles.highlightBadge, { backgroundColor: colors.accentSoft }]}>
+                <Text style={[styles.highlightBadgeText, { color: colors.accentText }]}>
+                  Revision Checklist
                 </Text>
               </View>
+            ) : null}
+          </View>
 
-              {round.summaryChangelog ? (
-                <Text style={[styles.roundChangelog, { color: colors.text }]}>
-                  {round.summaryChangelog}
-                </Text>
-              ) : null}
-
-              {isSafeHttpUrl(round.previewUrl) ? (
-                <Pressable
-                  onPress={() => void Linking.openURL(round.previewUrl!)}
-                  style={styles.previewLinkRow}
-                >
-                  <Ionicons name="open-outline" size={14} color={colors.accentText} />
-                  <Text
-                    style={[styles.previewLinkText, { color: colors.accentText }]}
-                    numberOfLines={1}
-                  >
-                    {round.previewUrl}
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              {round.items.length > 0 && (
-                <View style={styles.checklistWrap}>
-                  {round.items.map((item) => (
-                    <Pressable
-                      key={item.id}
-                      onPress={() =>
-                        void handleToggleChecklistItem(round.id, item.id, item.isResolved)
-                      }
-                      disabled={togglingItemId === item.id}
-                      style={styles.checklistRow}
-                    >
-                      <Ionicons
-                        name={item.isResolved ? 'checkbox' : 'square-outline'}
-                        size={18}
-                        color={item.isResolved ? colors.success : colors.muted}
-                      />
-                      <Text
-                        style={[
-                          styles.checklistText,
-                          {
-                            color: item.isResolved ? colors.muted : colors.text,
-                            textDecorationLine: item.isResolved ? 'line-through' : 'none',
-                          },
-                        ]}
-                      >
-                        {item.content}
+          {detail.revisionRounds.map((round) => {
+            const isHighlightedRound = round.id === highlightedRoundId;
+            return (
+              <View
+                key={round.id}
+                style={[
+                  styles.roundBox,
+                  {
+                    borderColor: isHighlightedRound ? colors.accent : colors.border,
+                    borderWidth: isHighlightedRound ? 1.5 : 1,
+                    backgroundColor: colors.bg,
+                  },
+                ]}
+              >
+                <View style={styles.roundHeader}>
+                  <View style={styles.roundTitleWrap}>
+                    <Text style={[styles.roundVersion, { color: colors.text }]}>
+                      v{round.versionNumber}
+                    </Text>
+                    {isHighlightedRound ? (
+                      <Text style={[styles.focusedRoundTag, { color: colors.accentText }]}>
+                        Focused
                       </Text>
-                    </Pressable>
-                  ))}
+                    ) : null}
+                  </View>
+                  <Text style={[styles.roundDecision, { color: colors.muted }]}>
+                    {round.decision.replace('_', ' ')}
+                  </Text>
                 </View>
-              )}
-            </View>
-          ))}
+
+                {round.summaryChangelog ? (
+                  <Text style={[styles.roundChangelog, { color: colors.text }]}>
+                    {round.summaryChangelog}
+                  </Text>
+                ) : null}
+
+                {isSafeHttpUrl(round.previewUrl) ? (
+                  <Pressable
+                    onPress={() => void Linking.openURL(round.previewUrl!)}
+                    style={styles.previewLinkRow}
+                  >
+                    <Ionicons name="open-outline" size={14} color={colors.accentText} />
+                    <Text
+                      style={[styles.previewLinkText, { color: colors.accentText }]}
+                      numberOfLines={1}
+                    >
+                      {round.previewUrl}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {round.items.length > 0 && (
+                  <View style={styles.checklistWrap}>
+                    {round.items.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() =>
+                          void handleToggleChecklistItem(round.id, item.id, item.isResolved)
+                        }
+                        disabled={togglingItemId === item.id}
+                        style={styles.checklistRow}
+                      >
+                        <Ionicons
+                          name={item.isResolved ? 'checkbox' : 'square-outline'}
+                          size={18}
+                          color={item.isResolved ? colors.success : colors.muted}
+                        />
+                        <Text
+                          style={[
+                            styles.checklistText,
+                            {
+                              color: item.isResolved ? colors.muted : colors.text,
+                              textDecorationLine: item.isResolved ? 'line-through' : 'none',
+                            },
+                          ]}
+                        >
+                          {item.content}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })}
         </View>
       )}
 
-      {detail.attachments.length > 0 && (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.cardHeading, { color: colors.text }]}>
-            Attachments ({detail.attachments.length})
-          </Text>
-          {detail.attachments.map((attachment) => (
-            <View key={attachment.id} style={styles.attachmentRow}>
-              <Ionicons name="document-outline" size={16} color={colors.muted} />
-              <Text style={[styles.attachmentName, { color: colors.text }]} numberOfLines={1}>
-                {attachment.originalFilename}
-              </Text>
-              <Text style={[styles.attachmentSize, { color: colors.muted }]}>
-                {Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB
-              </Text>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Text style={[styles.cardHeading, { color: colors.text }]}>
+          Attachments ({detail.attachments.length})
+        </Text>
+
+        {detail.revisionRounds.length > 0 ? (
+          <View style={styles.targetSelectorWrap}>
+            <Text style={[styles.targetSelectorLabel, { color: colors.muted }]}>
+              Attach to:
+            </Text>
+            <View style={styles.statusGrid}>
+              <Pressable
+                onPress={() => setSelectedRoundId(null)}
+                disabled={isUploading}
+                style={[
+                  styles.targetChip,
+                  {
+                    borderColor: selectedRoundId === null ? colors.accent : colors.border,
+                    backgroundColor: selectedRoundId === null ? colors.accentSoft : colors.bg,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.targetChipText,
+                    { color: selectedRoundId === null ? colors.accentText : colors.muted },
+                  ]}
+                >
+                  Task
+                </Text>
+              </Pressable>
+              {detail.revisionRounds.map((round) => {
+                const active = selectedRoundId === round.id;
+                return (
+                  <Pressable
+                    key={round.id}
+                    onPress={() => setSelectedRoundId(round.id)}
+                    disabled={isUploading}
+                    style={[
+                      styles.targetChip,
+                      {
+                        borderColor: active ? colors.accent : colors.border,
+                        backgroundColor: active ? colors.accentSoft : colors.bg,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.targetChipText,
+                        { color: active ? colors.accentText : colors.muted },
+                      ]}
+                    >
+                      v{round.versionNumber}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
-          ))}
+          </View>
+        ) : null}
+
+        <View style={styles.uploadActionRow}>
+          <Pressable
+            onPress={() => void handlePickAndUpload('gallery')}
+            disabled={isUploading}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.uploadButton,
+              {
+                borderColor: colors.border,
+                backgroundColor: colors.bg,
+                opacity: isUploading ? 0.6 : pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="images-outline" size={16} color={colors.accentText} />
+            <Text style={[styles.uploadButtonText, { color: colors.text }]}>Gallery</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => void handlePickAndUpload('camera')}
+            disabled={isUploading}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.uploadButton,
+              {
+                borderColor: colors.border,
+                backgroundColor: colors.bg,
+                opacity: isUploading ? 0.6 : pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="camera-outline" size={16} color={colors.accentText} />
+            <Text style={[styles.uploadButtonText, { color: colors.text }]}>Camera</Text>
+          </Pressable>
         </View>
-      )}
+
+        {uploadStage ? (
+          <View style={styles.uploadProgressRow}>
+            <ActivityIndicator size="small" color={colors.accent} />
+            <Text style={[styles.uploadProgressText, { color: colors.muted }]}>
+              {UPLOAD_STAGE_LABELS[uploadStage]}
+            </Text>
+          </View>
+        ) : null}
+
+        {detail.attachments.length === 0 ? (
+          <Text style={[styles.emptyAttachmentsText, { color: colors.muted }]}>
+            No attachments yet. Add a photo from your gallery or camera.
+          </Text>
+        ) : (
+          detail.attachments.map((attachment) => {
+            const isOpening = downloadingAttachmentId === attachment.id;
+            return (
+              <Pressable
+                key={attachment.id}
+                onPress={() => void handleOpenAttachment(attachment.id)}
+                disabled={Boolean(downloadingAttachmentId)}
+                style={({ pressed }) => [
+                  styles.attachmentRow,
+                  { opacity: pressed ? 0.75 : 1 },
+                ]}
+              >
+                <Ionicons
+                  name={
+                    attachment.mimeType.startsWith('image/')
+                      ? 'image-outline'
+                      : 'document-outline'
+                  }
+                  size={16}
+                  color={colors.accentText}
+                />
+                <Text style={[styles.attachmentName, { color: colors.text }]} numberOfLines={1}>
+                  {attachment.originalFilename}
+                </Text>
+                <Text style={[styles.attachmentSize, { color: colors.muted }]}>
+                  {Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB
+                </Text>
+                {isOpening ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <Ionicons name="open-outline" size={14} color={colors.muted} />
+                )}
+              </Pressable>
+            );
+          })
+        )}
+      </View>
     </ScrollView>
   );
 }
@@ -463,11 +800,39 @@ const styles = StyleSheet.create({
   errorBannerText: {
     fontSize: 12,
   },
+  successBanner: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  successBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   card: {
     borderWidth: 1,
     borderRadius: 12,
     padding: 16,
     gap: 12,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  highlightBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  highlightBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -569,7 +934,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   roundBox: {
-    borderWidth: 1,
     borderRadius: 10,
     padding: 12,
     gap: 8,
@@ -579,9 +943,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  roundTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   roundVersion: {
     fontFamily: MONO_FONT,
     fontSize: 13,
+    fontWeight: '700',
+  },
+  focusedRoundTag: {
+    fontSize: 11,
     fontWeight: '700',
   },
   roundDecision: {
@@ -615,10 +988,56 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
+  targetSelectorWrap: {
+    gap: 6,
+  },
+  targetSelectorLabel: {
+    fontSize: 12,
+  },
+  targetChip: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  targetChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  uploadActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  uploadButton: {
+    flex: 1,
+    minHeight: 42,
+    borderWidth: 1,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  uploadButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  uploadProgressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadProgressText: {
+    fontSize: 12,
+  },
+  emptyAttachmentsText: {
+    fontSize: 12,
+  },
   attachmentRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    paddingVertical: 4,
   },
   attachmentName: {
     flex: 1,
