@@ -545,6 +545,13 @@ export const en = {
     passwordPlaceholder: 'Minimum 6 characters',
     signUpNotice:
       'Account created. Check your inbox or sign in directly if confirmation is disabled.',
+    confirmedNotice: 'Email confirmed. You can now sign in to Workloop.',
+    errConfirmExpired:
+      'This confirmation link has expired. Please sign in or request a new confirmation email.',
+    errConfirmInvalid:
+      'This confirmation link is invalid or incomplete. Please check the link from your email.',
+    errConfirmFailed:
+      'We could not verify your email link. If you opened it on another device or already confirmed your account, try signing in directly.',
     errAuth: 'Authentication failed',
     pleaseWait: 'Please wait...',
     createAccount: 'Create Account',
@@ -1203,6 +1210,13 @@ export const id: Messages = {
     passwordPlaceholder: 'Minimal 6 karakter',
     signUpNotice:
       'Akun berhasil dibuat. Periksa kotak masuk atau langsung masuk jika konfirmasi dinonaktifkan.',
+    confirmedNotice: 'Email berhasil dikonfirmasi. Anda sekarang dapat masuk ke Workloop.',
+    errConfirmExpired:
+      'Tautan konfirmasi ini sudah kedaluwarsa. Silakan masuk atau minta email konfirmasi baru.',
+    errConfirmInvalid:
+      'Tautan konfirmasi ini tidak valid atau tidak lengkap. Silakan periksa kembali tautan di email Anda.',
+    errConfirmFailed:
+      'Tautan email Anda tidak dapat diverifikasi. Jika dibuka dari perangkat lain atau akun sudah dikonfirmasi, coba masuk langsung.',
     errAuth: 'Autentikasi gagal',
     pleaseWait: 'Mohon tunggu...',
     createAccount: 'Buat Akun',

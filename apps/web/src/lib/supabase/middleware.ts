@@ -2,7 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSupabasePublicConfig } from './env';
 
-const BYPASS_PREFIXES = ['/api/v1/', '/p/', '/r/'];
+const BYPASS_PREFIXES = ['/api/v1/', '/auth/confirm/', '/p/', '/r/'];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -10,6 +10,7 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isBypassPath =
     pathname === '/api/v1' ||
+    pathname === '/auth/confirm' ||
     pathname === '/p' ||
     pathname === '/r' ||
     BYPASS_PREFIXES.some((prefix) => pathname.startsWith(prefix));

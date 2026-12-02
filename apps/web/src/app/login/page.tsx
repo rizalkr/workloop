@@ -2,13 +2,14 @@
 
 import { ArrowRight, Layers, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState, type FormEvent } from 'react';
 import { useLocale } from '@/components/locale-provider';
 import { createBrowserSupabaseClient, isSupabaseClientConfigured } from '@/lib/supabase/client';
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const configured = isSupabaseClientConfigured();
   const { locale, toggleLocale, t } = useLocale();
 
@@ -18,6 +19,21 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dismissedQueryBanner, setDismissedQueryBanner] = useState(false);
+
+  const authErrorParam = searchParams.get('auth_error');
+  const queryError =
+    authErrorParam === 'expired'
+      ? t.login.errConfirmExpired
+      : authErrorParam === 'invalid_link'
+        ? t.login.errConfirmInvalid
+        : authErrorParam === 'confirm_failed'
+          ? t.login.errConfirmFailed
+          : null;
+  const queryNotice = searchParams.get('confirmed') === '1' ? t.login.confirmedNotice : null;
+
+  const displayedError = error ?? (!dismissedQueryBanner ? queryError : null);
+  const displayedNotice = notice ?? (!dismissedQueryBanner ? queryNotice : null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -26,12 +42,23 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     setNotice(null);
+    setDismissedQueryBanner(true);
 
     try {
       const supabase = createBrowserSupabaseClient();
       if (isSignUp) {
-        const { error: signUpError } = await supabase.auth.signUp({ email, password });
+        const emailRedirectTo = `${window.location.origin}/auth/confirm?next=/today`;
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo },
+        });
         if (signUpError) throw signUpError;
+        if (data.session) {
+          router.push('/today');
+          router.refresh();
+          return;
+        }
         setNotice(t.login.signUpNotice);
         setIsSignUp(false);
       } else {
@@ -122,15 +149,15 @@ export default function LoginPage() {
               />
             </div>
 
-            {error && (
+            {displayedError && (
               <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
-                {error}
+                {displayedError}
               </p>
             )}
 
-            {notice && (
+            {displayedNotice && (
               <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                {notice}
+                {displayedNotice}
               </p>
             )}
 
@@ -151,6 +178,7 @@ export default function LoginPage() {
               onClick={() => {
                 setIsSignUp((prev) => !prev);
                 setError(null);
+                setDismissedQueryBanner(true);
               }}
               className="w-full text-center text-xs text-[var(--wl-muted)] hover:text-[var(--wl-text)]"
             >
@@ -160,5 +188,13 @@ export default function LoginPage() {
         )}
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginContent />
+    </Suspense>
   );
 }
