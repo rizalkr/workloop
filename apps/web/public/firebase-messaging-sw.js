@@ -1,9 +1,74 @@
-self.addEventListener('install', () => {
-  self.skipWaiting();
+const SHELL_CACHE = 'workloop-shell-v2';
+const PRECACHE_URLS = [
+  '/offline.html',
+  '/manifest.json',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .catch(() => {})
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith('workloop-shell-') && key !== SHELL_CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const cached = await caches.match('/offline.html');
+        return cached || Response.error();
+      }),
+    );
+    return;
+  }
+
+  const isCacheableStatic =
+    url.pathname === '/offline.html' ||
+    url.pathname === '/manifest.json' ||
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/_next/static/');
+
+  if (!isCacheableStatic) return;
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request).then((response) => {
+        if (response && response.ok && response.type === 'basic' && !response.redirected) {
+          const clone = response.clone();
+          caches.open(SHELL_CACHE).then((cache) => cache.put(request, clone)).catch(() => {});
+        }
+        return response;
+      });
+    }),
+  );
 });
 
 self.addEventListener('push', (event) => {
@@ -26,6 +91,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
       tag,
       renotify: true,
       data: { deepLink },
