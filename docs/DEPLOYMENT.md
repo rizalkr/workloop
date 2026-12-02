@@ -60,7 +60,9 @@ ln -sf .env .env.local
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `CRON_SECRET` | Production | — | Bearer secret protecting `POST /api/v1/cron/*` endpoints. |
-| `SHARE_COOKIE_SECRET` | Recommended | Fallback chain (`CRON_SECRET` -> `DATABASE_URL` -> dev fallback) | HMAC-SHA256 signing secret for `wl_share_pin_*` cookies. Set an explicit random secret in production. |
+| `SHARE_COOKIE_SECRET` | Production (`>= 16` chars) | Ephemeral random secret in non-production (`NODE_ENV !== 'production'`) | HMAC-SHA256 signing secret for `wl_share_pin_*` cookies. Fails closed in production when missing or shorter than 16 characters. |
+| `UPSTASH_REDIS_REST_URL` | Optional | — | Upstash Redis REST endpoint for distributed PIN rate limiting across serverless instances. Falls back to bounded per-isolate memory when unset. |
+| `UPSTASH_REDIS_REST_TOKEN` | Optional | — | Upstash Redis REST Bearer token paired with `UPSTASH_REDIS_REST_URL`. |
 
 ### 2.5 Firebase Cloud Messaging (Web Push)
 

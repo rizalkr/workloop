@@ -9,21 +9,46 @@ import { shareLinks } from '@/db/schema';
 import { hashSecret } from './api-keys';
 
 export const PIN_MAX_ATTEMPTS = 5;
+export const MIN_SHARE_COOKIE_SECRET_LENGTH = 16;
 const PIN_WINDOW_MS = 15 * 60 * 1000;
 const PIN_SESSION_TTL_SECONDS = 12 * 60 * 60;
+const RATE_LIMIT_PRUNE_THRESHOLD = 500;
+const MAX_RATE_LIMIT_ENTRIES = 5_000;
+const MAX_CLIENT_IP_LENGTH = 64;
+const UPSTASH_TIMEOUT_MS = 2_000;
+
+export interface PinRateLimitStatus {
+  allowed: boolean;
+  retryAfterSeconds: number;
+  remainingAttempts: number;
+}
 
 interface RateLimitEntry {
   count: number;
   resetAt: number;
 }
 
+// Per-isolate fallback limiter; UPSTASH_REDIS_REST_* enables shared serverless state.
 const pinRateLimits = new Map<string, RateLimitEntry>();
 
+let ephemeralDevSecret: string | null = null;
+let warnedEphemeralSecret = false;
+
 function pruneRateLimits(now: number) {
-  if (pinRateLimits.size < 500) return;
-  for (const [key, entry] of pinRateLimits.entries()) {
-    if (entry.resetAt <= now) {
+  if (pinRateLimits.size >= RATE_LIMIT_PRUNE_THRESHOLD) {
+    for (const [key, entry] of pinRateLimits.entries()) {
+      if (entry.resetAt <= now) {
+        pinRateLimits.delete(key);
+      }
+    }
+  }
+
+  if (pinRateLimits.size >= MAX_RATE_LIMIT_ENTRIES) {
+    for (const key of pinRateLimits.keys()) {
       pinRateLimits.delete(key);
+      if (pinRateLimits.size < MAX_RATE_LIMIT_ENTRIES) {
+        break;
+      }
     }
   }
 }
@@ -31,15 +56,12 @@ function pruneRateLimits(now: number) {
 export function extractClientIp(request: NextRequest): string {
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
-    return forwarded.split(',')[0]?.trim() || 'unknown';
+    return (forwarded.split(',')[0]?.trim() || 'unknown').slice(0, MAX_CLIENT_IP_LENGTH);
   }
-  return request.headers.get('x-real-ip')?.trim() || 'unknown';
+  return (request.headers.get('x-real-ip')?.trim() || 'unknown').slice(0, MAX_CLIENT_IP_LENGTH);
 }
 
-export function checkPinRateLimit(
-  ip: string,
-  tokenHash: string,
-): { allowed: boolean; retryAfterSeconds: number; remainingAttempts: number } {
+export function checkPinRateLimit(ip: string, tokenHash: string): PinRateLimitStatus {
   const now = Date.now();
   pruneRateLimits(now);
 
@@ -66,6 +88,7 @@ export function checkPinRateLimit(
 
 export function recordPinFailure(ip: string, tokenHash: string): number {
   const now = Date.now();
+  pruneRateLimits(now);
   const key = `${ip}:${tokenHash}`;
   const existing = pinRateLimits.get(key);
 
@@ -81,6 +104,143 @@ export function recordPinFailure(ip: string, tokenHash: string): number {
 
 export function clearPinFailures(ip: string, tokenHash: string): void {
   pinRateLimits.delete(`${ip}:${tokenHash}`);
+}
+
+function getUpstashConfig(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  return { url, token };
+}
+
+export function isDistributedRateLimitConfigured(): boolean {
+  return getUpstashConfig() !== null;
+}
+
+function getDistributedRateLimitKey(ip: string, tokenHash: string): string {
+  return `workloop:pin-rl:${hashSecret(`${ip}:${tokenHash}`).slice(0, 32)}`;
+}
+
+async function runUpstashPipeline(
+  commands: Array<Array<string | number>>,
+): Promise<Array<{ result?: unknown; error?: string }> | null> {
+  const config = getUpstashConfig();
+  if (!config) return null;
+
+  try {
+    const response = await fetch(`${config.url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(UPSTASH_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      if (process.env.NODE_ENV !== 'test') {
+        console.warn(`[workloop] Upstash pipeline failed with status ${response.status}`);
+      }
+      return null;
+    }
+
+    const payload = (await response.json()) as unknown;
+    if (!Array.isArray(payload)) {
+      if (process.env.NODE_ENV !== 'test') {
+        console.warn('[workloop] Upstash pipeline returned unexpected payload');
+      }
+      return null;
+    }
+
+    const items = payload as Array<{ result?: unknown; error?: string }>;
+    const errored = items.find((item) => Boolean(item?.error));
+    if (errored) {
+      if (process.env.NODE_ENV !== 'test') {
+        console.warn(`[workloop] Upstash pipeline command error: ${errored.error}`);
+      }
+      return null;
+    }
+
+    return items;
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.warn(
+        `[workloop] Upstash pipeline error: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return null;
+  }
+}
+
+export async function checkPinRateLimitAsync(
+  ip: string,
+  tokenHash: string,
+): Promise<PinRateLimitStatus> {
+  if (isDistributedRateLimitConfigured()) {
+    const key = getDistributedRateLimitKey(ip, tokenHash);
+    const results = await runUpstashPipeline([
+      ['GET', key],
+      ['PTTL', key],
+    ]);
+
+    if (results && results.length === 2) {
+      const count = Number(results[0]?.result ?? 0);
+      const pttlMs = Number(results[1]?.result ?? -1);
+
+      if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(pttlMs) || pttlMs <= 0) {
+        return { allowed: true, retryAfterSeconds: 0, remainingAttempts: PIN_MAX_ATTEMPTS };
+      }
+
+      if (count >= PIN_MAX_ATTEMPTS) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Math.max(1, Math.ceil(pttlMs / 1000)),
+          remainingAttempts: 0,
+        };
+      }
+
+      return {
+        allowed: true,
+        retryAfterSeconds: 0,
+        remainingAttempts: Math.max(0, PIN_MAX_ATTEMPTS - count),
+      };
+    }
+  }
+
+  return checkPinRateLimit(ip, tokenHash);
+}
+
+export async function recordPinFailureAsync(ip: string, tokenHash: string): Promise<number> {
+  if (isDistributedRateLimitConfigured()) {
+    const key = getDistributedRateLimitKey(ip, tokenHash);
+    const results = await runUpstashPipeline([
+      ['INCR', key],
+      ['PTTL', key],
+    ]);
+
+    if (results && results.length === 2) {
+      const count = Number(results[0]?.result ?? 1);
+      const pttlMs = Number(results[1]?.result ?? -1);
+
+      if (Number.isFinite(count)) {
+        if (count === 1 || !Number.isFinite(pttlMs) || pttlMs < 0) {
+          await runUpstashPipeline([['PEXPIRE', key, PIN_WINDOW_MS]]);
+        }
+        return Math.max(0, PIN_MAX_ATTEMPTS - count);
+      }
+    }
+  }
+
+  return recordPinFailure(ip, tokenHash);
+}
+
+export async function clearPinFailuresAsync(ip: string, tokenHash: string): Promise<void> {
+  if (isDistributedRateLimitConfigured()) {
+    const key = getDistributedRateLimitKey(ip, tokenHash);
+    await runUpstashPipeline([['DEL', key]]);
+  }
+  clearPinFailures(ip, tokenHash);
 }
 
 export function generateShareToken(): { plaintext: string; tokenHash: string } {
@@ -109,13 +269,34 @@ export function verifyPin(pin: string, storedHash: string): boolean {
   return timingSafeEqual(actual, expected);
 }
 
-function getCookieSecret(): string {
-  return (
-    process.env.SHARE_COOKIE_SECRET?.trim() ||
-    process.env.CRON_SECRET?.trim() ||
-    process.env.DATABASE_URL?.trim() ||
-    'workloop-dev-share-secret'
-  );
+function resolveCookieSecret(): string | null {
+  const configured = process.env.SHARE_COOKIE_SECRET?.trim();
+  if (configured) {
+    return configured.length >= MIN_SHARE_COOKIE_SECRET_LENGTH ? configured : null;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+
+  if (!ephemeralDevSecret) {
+    ephemeralDevSecret = randomBytes(32).toString('hex');
+  }
+  if (!warnedEphemeralSecret && process.env.NODE_ENV !== 'test') {
+    warnedEphemeralSecret = true;
+    console.warn(
+      '[workloop] SHARE_COOKIE_SECRET is not set; using an ephemeral dev-only secret. Set SHARE_COOKIE_SECRET (>= 16 chars) in production.',
+    );
+  }
+  return ephemeralDevSecret;
+}
+
+export function isShareCookieSecretConfigured(): boolean {
+  return resolveCookieSecret() !== null;
+}
+
+export function hasExplicitShareCookieSecret(): boolean {
+  return (process.env.SHARE_COOKIE_SECRET?.trim().length ?? 0) >= MIN_SHARE_COOKIE_SECRET_LENGTH;
 }
 
 export function getPinCookieName(tokenHash: string): string {
@@ -123,9 +304,15 @@ export function getPinCookieName(tokenHash: string): string {
 }
 
 export function createPinCookieValue(tokenHash: string): { value: string; maxAge: number } {
+  const secret = resolveCookieSecret();
+  if (!secret) {
+    throw new Error(
+      `SHARE_COOKIE_SECRET is missing or too short (minimum ${MIN_SHARE_COOKIE_SECRET_LENGTH} characters required).`,
+    );
+  }
   const exp = Math.floor(Date.now() / 1000) + PIN_SESSION_TTL_SECONDS;
   const payload = `${tokenHash.slice(0, 24)}.${exp}`;
-  const sig = createHmac('sha256', getCookieSecret()).update(payload).digest('base64url');
+  const sig = createHmac('sha256', secret).update(payload).digest('base64url');
   return {
     value: `${payload}.${sig}`,
     maxAge: PIN_SESSION_TTL_SECONDS,
@@ -133,7 +320,8 @@ export function createPinCookieValue(tokenHash: string): { value: string; maxAge
 }
 
 export function verifyPinCookieValue(rawCookie: string | undefined, tokenHash: string): boolean {
-  if (!rawCookie) return false;
+  const secret = resolveCookieSecret();
+  if (!secret || !rawCookie) return false;
   const parts = rawCookie.split('.');
   if (parts.length !== 3) return false;
 
@@ -144,7 +332,7 @@ export function verifyPinCookieValue(rawCookie: string | undefined, tokenHash: s
   if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
 
   const payload = `${prefix}.${expStr}`;
-  const expectedSig = createHmac('sha256', getCookieSecret()).update(payload).digest('base64url');
+  const expectedSig = createHmac('sha256', secret).update(payload).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expectedSig);
   if (a.length !== b.length) return false;

@@ -185,7 +185,7 @@ Implemented across `apps/web/src/lib/ai/`:
 | Workspace & API Auth | Supabase SSR cookies, Supabase JWT, or `wl_live_` Personal API keys (SHA-256 hashed, scoped, revocable) |
 | Interactive Isolation | `requireInteractiveUser()` blocks API keys from managing API keys, share links, or AI settings/chat |
 | Tenant Isolation | Explicit `owner_id` scoping in every Drizzle query + PostgreSQL RLS (`rls.sql`) |
-| Public Share Portals | 24-byte `base64url` tokens (SHA-256 stored), scrypt-hashed PINs, 12h HMAC-SHA256 `HttpOnly` cookies, 5-attempt/15-min IP rate limit |
+| Public Share Portals | 24-byte `base64url` tokens (SHA-256 stored), scrypt-hashed PINs, 12h HMAC-SHA256 `HttpOnly` cookies (fail-closed `SHARE_COOKIE_SECRET` in production), 5-attempt/15-min rate limit (optional Upstash Redis REST for serverless consistency + bounded in-memory fallback) |
 | Private Files | Private R2 bucket accessed exclusively via short-lived presigned URLs (300s PUT / 900s GET) + `HeadObject` size verification |
 | AI BYOK Keys | AES-256-GCM authenticated encryption at rest + strict DNS/IP SSRF guard for custom endpoints |
 | Internal Cron | `Authorization: Bearer <CRON_SECRET>` verified with SHA-256 + `crypto.timingSafeEqual` |

@@ -4,15 +4,22 @@ import type { NextRequest } from 'next/server';
 import type { WorkloopDb } from '@/db';
 import { hashSecret } from './api-keys.ts';
 import {
+  MIN_SHARE_COOKIE_SECRET_LENGTH,
   PIN_MAX_ATTEMPTS,
   checkPinRateLimit,
+  checkPinRateLimitAsync,
   clearPinFailures,
+  clearPinFailuresAsync,
   createPinCookieValue,
   extractClientIp,
   generateShareToken,
   getPinCookieName,
+  hasExplicitShareCookieSecret,
   hashPin,
+  isDistributedRateLimitConfigured,
+  isShareCookieSecretConfigured,
   recordPinFailure,
+  recordPinFailureAsync,
   resolveShareLink,
   verifyPin,
   verifyPinCookieValue,
@@ -20,11 +27,25 @@ import {
 
 const TEST_COOKIE_SECRET = 'test-share-cookie-secret-32-bytes!';
 const trackedRateLimitKeys: Array<{ ip: string; tokenHash: string }> = [];
+const env = process.env as Record<string, string | undefined>;
 
+let originalNodeEnv: string | undefined;
 let originalCookieSecret: string | undefined;
+let originalCronSecret: string | undefined;
+let originalDatabaseUrl: string | undefined;
+let originalUpstashUrl: string | undefined;
+let originalUpstashToken: string | undefined;
 
 function trackRateLimit(ip: string, tokenHash: string): void {
   trackedRateLimitKeys.push({ ip, tokenHash });
+}
+
+function restoreEnv(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete env[key];
+  } else {
+    env[key] = value;
+  }
 }
 
 function makeRequest(options?: { headers?: Record<string, string>; cookies?: Record<string, string> }): NextRequest {
@@ -41,8 +62,16 @@ function makeRequest(options?: { headers?: Record<string, string>; cookies?: Rec
 }
 
 beforeEach(() => {
-  originalCookieSecret = process.env.SHARE_COOKIE_SECRET;
-  process.env.SHARE_COOKIE_SECRET = TEST_COOKIE_SECRET;
+  originalNodeEnv = env.NODE_ENV;
+  originalCookieSecret = env.SHARE_COOKIE_SECRET;
+  originalCronSecret = env.CRON_SECRET;
+  originalDatabaseUrl = env.DATABASE_URL;
+  originalUpstashUrl = env.UPSTASH_REDIS_REST_URL;
+  originalUpstashToken = env.UPSTASH_REDIS_REST_TOKEN;
+
+  env.SHARE_COOKIE_SECRET = TEST_COOKIE_SECRET;
+  delete env.UPSTASH_REDIS_REST_URL;
+  delete env.UPSTASH_REDIS_REST_TOKEN;
 });
 
 afterEach(() => {
@@ -52,14 +81,15 @@ afterEach(() => {
       clearPinFailures(entry.ip, entry.tokenHash);
     }
   }
-  if (originalCookieSecret === undefined) {
-    delete process.env.SHARE_COOKIE_SECRET;
-  } else {
-    process.env.SHARE_COOKIE_SECRET = originalCookieSecret;
-  }
+  restoreEnv('NODE_ENV', originalNodeEnv);
+  restoreEnv('SHARE_COOKIE_SECRET', originalCookieSecret);
+  restoreEnv('CRON_SECRET', originalCronSecret);
+  restoreEnv('DATABASE_URL', originalDatabaseUrl);
+  restoreEnv('UPSTASH_REDIS_REST_URL', originalUpstashUrl);
+  restoreEnv('UPSTASH_REDIS_REST_TOKEN', originalUpstashToken);
 });
 
-test('extractClientIp prefers first x-forwarded-for IP, falls back to x-real-ip, then unknown', () => {
+test('extractClientIp prefers first x-forwarded-for IP, falls back to x-real-ip, and truncates long values', () => {
   assert.equal(
     extractClientIp(makeRequest({ headers: { 'x-forwarded-for': ' 203.0.113.5 , 10.0.0.1' } })),
     '203.0.113.5',
@@ -69,6 +99,9 @@ test('extractClientIp prefers first x-forwarded-for IP, falls back to x-real-ip,
     '198.51.100.7',
   );
   assert.equal(extractClientIp(makeRequest()), 'unknown');
+
+  const overlong = 'a'.repeat(120);
+  assert.equal(extractClientIp(makeRequest({ headers: { 'x-forwarded-for': overlong } })).length, 64);
 });
 
 test('generateShareToken returns unique base64url token and matching sha256 hash', () => {
@@ -262,4 +295,173 @@ test('resolveShareLink handles not_found, pin_required, and valid access', async
   const okOpenRes = await resolveShareLink(openDb.db, makeRequest(), 'raw-token', 'project');
   assert.equal(okOpenRes.status, 'ok');
   assert.equal(openDb.getUpdateCalls(), 1);
+});
+
+test('production cookie signing fails closed without SHARE_COOKIE_SECRET and ignores CRON_SECRET/DATABASE_URL', async () => {
+  const { createHmac } = await import('node:crypto');
+  const tokenHash = hashSecret('prod-share-token');
+
+  env.NODE_ENV = 'production';
+  delete env.SHARE_COOKIE_SECRET;
+  env.CRON_SECRET = 'cron-secret-should-never-sign-share-cookies';
+  env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+
+  assert.equal(isShareCookieSecretConfigured(), false);
+  assert.equal(hasExplicitShareCookieSecret(), false);
+  assert.throws(
+    () => createPinCookieValue(tokenHash),
+    /SHARE_COOKIE_SECRET is missing or too short/,
+  );
+
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const payload = `${tokenHash.slice(0, 24)}.${exp}`;
+  for (const leakedSecret of [
+    env.CRON_SECRET,
+    env.DATABASE_URL,
+    'workloop-dev-share-secret',
+  ]) {
+    const forgedSig = createHmac('sha256', leakedSecret).update(payload).digest('base64url');
+    assert.equal(verifyPinCookieValue(`${payload}.${forgedSig}`, tokenHash), false);
+  }
+});
+
+test('SHARE_COOKIE_SECRET shorter than minimum length is rejected in dev and production', () => {
+  const tokenHash = hashSecret('short-secret-token');
+  const shortSecret = 'x'.repeat(MIN_SHARE_COOKIE_SECRET_LENGTH - 1);
+
+  for (const mode of ['test', 'production']) {
+    env.NODE_ENV = mode;
+    env.SHARE_COOKIE_SECRET = shortSecret;
+    assert.equal(isShareCookieSecretConfigured(), false);
+    assert.equal(hasExplicitShareCookieSecret(), false);
+    assert.throws(
+      () => createPinCookieValue(tokenHash),
+      /SHARE_COOKIE_SECRET is missing or too short/,
+    );
+    assert.equal(verifyPinCookieValue('prefix.9999999999.sig', tokenHash), false);
+  }
+});
+
+test('non-production uses an ephemeral random secret instead of a static fallback when unset', async () => {
+  const { createHmac } = await import('node:crypto');
+  const tokenHash = hashSecret('dev-ephemeral-token');
+
+  env.NODE_ENV = 'test';
+  delete env.SHARE_COOKIE_SECRET;
+
+  assert.equal(isShareCookieSecretConfigured(), true);
+  assert.equal(hasExplicitShareCookieSecret(), false);
+
+  const cookie = createPinCookieValue(tokenHash);
+  assert.equal(verifyPinCookieValue(cookie.value, tokenHash), true);
+
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const payload = `${tokenHash.slice(0, 24)}.${exp}`;
+  const staticSig = createHmac('sha256', 'workloop-dev-share-secret')
+    .update(payload)
+    .digest('base64url');
+  assert.equal(verifyPinCookieValue(`${payload}.${staticSig}`, tokenHash), false);
+});
+
+test('async PIN rate limiting uses Upstash Redis REST pipeline when configured and falls back on errors', async (t) => {
+  const ip = '203.0.113.77';
+  const tokenHash = hashSecret('distributed-rl-token');
+  trackRateLimit(ip, tokenHash);
+
+  assert.equal(isDistributedRateLimitConfigured(), false);
+
+  env.UPSTASH_REDIS_REST_URL = 'https://redis.example.com/';
+  env.UPSTASH_REDIS_REST_TOKEN = 'upstash-test-token';
+  assert.equal(isDistributedRateLimitConfigured(), true);
+
+  const recordedBodies: Array<Array<Array<string | number>>> = [];
+  let mockCounter = 0;
+  let mockPttl = -1;
+  let shouldFailFetch = false;
+
+  const fetchMock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (input: string | URL | Request, init?: RequestInit) => {
+      if (shouldFailFetch) {
+        throw new Error('Upstash unreachable');
+      }
+      assert.equal(String(input), 'https://redis.example.com/pipeline');
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get('authorization'), 'Bearer upstash-test-token');
+
+      const rawBody = String(init?.body ?? '[]');
+      assert.equal(rawBody.includes(ip), false);
+      const commands = JSON.parse(rawBody) as Array<Array<string | number>>;
+      recordedBodies.push(commands);
+
+      const results = commands.map((cmd) => {
+        const op = cmd[0];
+        if (op === 'INCR') {
+          mockCounter += 1;
+          return { result: mockCounter };
+        }
+        if (op === 'GET') {
+          return { result: mockCounter === 0 ? null : String(mockCounter) };
+        }
+        if (op === 'PTTL') {
+          return { result: mockPttl };
+        }
+        if (op === 'PEXPIRE') {
+          mockPttl = Number(cmd[2]);
+          return { result: 1 };
+        }
+        if (op === 'DEL') {
+          mockCounter = 0;
+          mockPttl = -1;
+          return { result: 1 };
+        }
+        return { result: null };
+      });
+
+      return new Response(JSON.stringify(results), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  );
+
+  try {
+    const initial = await checkPinRateLimitAsync(ip, tokenHash);
+    assert.deepEqual(initial, {
+      allowed: true,
+      retryAfterSeconds: 0,
+      remainingAttempts: PIN_MAX_ATTEMPTS,
+    });
+
+    const afterFirst = await recordPinFailureAsync(ip, tokenHash);
+    assert.equal(afterFirst, PIN_MAX_ATTEMPTS - 1);
+    assert.equal(
+      recordedBodies.some((batch) => batch[0]?.[0] === 'PEXPIRE'),
+      true,
+    );
+
+    for (let i = 1; i < PIN_MAX_ATTEMPTS; i++) {
+      await recordPinFailureAsync(ip, tokenHash);
+    }
+    const blocked = await checkPinRateLimitAsync(ip, tokenHash);
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.remainingAttempts, 0);
+    assert.equal(blocked.retryAfterSeconds, 15 * 60);
+
+    await clearPinFailuresAsync(ip, tokenHash);
+    const reset = await checkPinRateLimitAsync(ip, tokenHash);
+    assert.equal(reset.allowed, true);
+    assert.equal(reset.remainingAttempts, PIN_MAX_ATTEMPTS);
+
+    // Graceful fallback to local in-memory limiter when Upstash fails
+    shouldFailFetch = true;
+    const localRemaining = await recordPinFailureAsync(ip, tokenHash);
+    assert.equal(localRemaining, PIN_MAX_ATTEMPTS - 1);
+    const localStatus = await checkPinRateLimitAsync(ip, tokenHash);
+    assert.equal(localStatus.allowed, true);
+    assert.equal(localStatus.remainingAttempts, PIN_MAX_ATTEMPTS - 1);
+  } finally {
+    fetchMock.mock.restore();
+  }
 });

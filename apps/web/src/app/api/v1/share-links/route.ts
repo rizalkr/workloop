@@ -5,7 +5,7 @@ import { getDb, isDatabaseConfigured } from '@/db';
 import { projects, shareLinks, tasks } from '@/db/schema';
 import { created, fail, fromZodError, ok } from '@/lib/api-response';
 import { authErrorResponse, requireInteractiveUser } from '@/lib/auth';
-import { generateShareToken, hashPin } from '@/lib/share-links';
+import { generateShareToken, hashPin, isShareCookieSecretConfigured } from '@/lib/share-links';
 
 export async function GET(request: NextRequest) {
   try {
@@ -80,6 +80,14 @@ export async function POST(request: NextRequest) {
     const parsed = createShareLinkSchema.safeParse(body);
     if (!parsed.success) {
       return fromZodError(parsed.error);
+    }
+
+    if (parsed.data.pin && !isShareCookieSecretConfigured()) {
+      return fail(
+        'SHARE_SECRET_UNCONFIGURED',
+        'SHARE_COOKIE_SECRET must be configured before creating PIN-protected share links',
+        503,
+      );
     }
 
     const db = getDb();
