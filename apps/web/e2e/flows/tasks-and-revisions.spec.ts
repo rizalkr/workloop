@@ -167,7 +167,7 @@ test.describe('Today, Board & Versioned Revision Flows', () => {
       });
       const confirmRes = await confirmPromise;
       expect(confirmRes.status()).toBe(200);
-      await expect(drawer.getByText('e2e-spec-proof.csv')).toBeVisible();
+      await expect(drawer.getByText('e2e-spec-proof.csv').first()).toBeVisible();
     }
 
     // Create v2 and Approve & Done
