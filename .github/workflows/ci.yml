@@ -113,3 +113,22 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  deploy:
+    name: Deploy Production (Vercel)
+    needs: e2e
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Vercel Deploy Hook
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            echo "::error::Missing repository secret VERCEL_DEPLOY_HOOK_URL. Create a Deploy Hook for branch 'main' in Vercel Project Settings -> Git -> Deploy Hooks, then add it as GitHub Secret VERCEL_DEPLOY_HOOK_URL."
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST "$VERCEL_DEPLOY_HOOK_URL"
+          echo ""
+          echo "Vercel production deployment triggered successfully."
